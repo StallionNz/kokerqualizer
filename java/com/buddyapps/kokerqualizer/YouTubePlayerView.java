@@ -93,6 +93,9 @@ public class YouTubePlayerView extends FrameLayout {
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);
         ws.setMediaPlaybackRequiresUserGesture(false);
+        // Google's sign-in flow opens its account chooser via window.open(); without
+        // this, tapping "Next" silently does nothing in a WebView.
+        ws.setJavaScriptCanOpenWindowsAutomatically(true);
         ws.setLoadWithOverviewMode(true);
         ws.setUseWideViewPort(true);
         ws.setAllowFileAccess(false);
@@ -131,6 +134,26 @@ public class YouTubePlayerView extends FrameLayout {
                     getContext().startActivity(ext);
                 } catch (Throwable ignored) {}
                 return true;
+            }
+
+            @Override
+            public void onReceivedError(WebView view, android.webkit.WebResourceRequest request,
+                                        android.webkit.WebResourceError error) {
+                super.onReceivedError(view, request, error);
+                if (request != null && error != null) {
+                    android.util.Log.w("KokerYouTube", "Web error " + error.getErrorCode()
+                            + " on " + request.getUrl());
+                }
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView view, android.webkit.WebResourceRequest request,
+                                            android.webkit.WebResourceResponse response) {
+                super.onReceivedHttpError(view, request, response);
+                if (request != null && response != null) {
+                    android.util.Log.w("KokerYouTube", "HTTP " + response.getStatusCode()
+                            + " on " + request.getUrl());
+                }
             }
 
             @Override
