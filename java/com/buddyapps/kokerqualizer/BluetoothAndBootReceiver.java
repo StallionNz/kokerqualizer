@@ -53,16 +53,26 @@ public class BluetoothAndBootReceiver extends BroadcastReceiver {
     }
 
     private void forwardBt(Context context, String serviceAction, BluetoothDevice dev) {
+        // getAddress() and getName() both require BLUETOOTH_CONNECT on Android 12+;
+        // the user can revoke it while a paired-device broadcast is in flight.
+        final String address;
+        final String name;
+        try {
+            address = dev.getAddress();
+            name = dev.getName();
+        } catch (SecurityException ignored) {
+            return;
+        }
+        if (address == null || address.isEmpty()) return;
+
         EqStore store = EqStore.get(context);
-        EqStore.BtDeviceRule rule = store.findBtRule(dev.getAddress());
+        EqStore.BtDeviceRule rule = store.findBtRule(address);
         if (rule == null || !rule.autoStart) return;
 
         Intent svc = new Intent(context, EqService.class);
         svc.setAction(serviceAction);
-        svc.putExtra(EqService.EXTRA_BT_ADDRESS, dev.getAddress());
-        try {
-            svc.putExtra(EqService.EXTRA_BT_NAME, dev.getName());
-        } catch (SecurityException ignored) {}
+        svc.putExtra(EqService.EXTRA_BT_ADDRESS, address);
+        if (name != null) svc.putExtra(EqService.EXTRA_BT_NAME, name);
 
         try {
             context.startForegroundService(svc);

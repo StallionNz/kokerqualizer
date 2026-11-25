@@ -39,12 +39,28 @@ public class KokerMediaListenerService extends NotificationListenerService {
         }
     }
 
+    // The local android.jar stub omits MediaController.release(), but the platform has it.
+    private static final java.lang.reflect.Method MC_RELEASE = findReleaseMethod();
+
+    private static java.lang.reflect.Method findReleaseMethod() {
+        try { return MediaController.class.getMethod("release"); }
+        catch (Throwable ignored) { return null; }
+    }
+
+    private static void release(MediaController mc) {
+        if (mc == null || MC_RELEASE == null) return;
+        try { MC_RELEASE.invoke(mc); } catch (Throwable ignored) {}
+    }
+
+    /** Returns the controller to use; the caller MUST call {@link #release}. */
     public static MediaController getActiveController(Context ctx) {
         if (!hasMediaAccess(ctx)) return null;
+        List<MediaController> list = null;
+        MediaController selected = null;
         try {
             MediaSessionManager mgr = (MediaSessionManager) ctx.getSystemService(Context.MEDIA_SESSION_SERVICE);
             if (mgr == null) return null;
-            List<MediaController> list = mgr.getActiveSessions(new ComponentName(ctx, KokerMediaListenerService.class));
+            list = mgr.getActiveSessions(new ComponentName(ctx, KokerMediaListenerService.class));
             if (list == null || list.isEmpty()) return null;
 
             // Prefer actively playing session first
@@ -52,19 +68,31 @@ public class KokerMediaListenerService extends NotificationListenerService {
                 PlaybackState st = mc.getPlaybackState();
                 if (st != null && (st.getState() == PlaybackState.STATE_PLAYING
                         || st.getState() == PlaybackState.STATE_BUFFERING)) {
-                    return mc;
+                    selected = mc;
+                    break;
                 }
             }
             // Next prefer paused / active music session
-            for (MediaController mc : list) {
-                PlaybackState st = mc.getPlaybackState();
-                if (st != null && st.getState() == PlaybackState.STATE_PAUSED) {
-                    return mc;
+            if (selected == null) {
+                for (MediaController mc : list) {
+                    PlaybackState st = mc.getPlaybackState();
+                    if (st != null && st.getState() == PlaybackState.STATE_PAUSED) {
+                        selected = mc;
+                        break;
+                    }
                 }
             }
-            return list.get(0);
+            if (selected == null) selected = list.get(0);
+            return selected;
         } catch (Throwable t) {
+            selected = null;
             return null;
+        } finally {
+            if (list != null) {
+                for (MediaController mc : list) {
+                    if (mc != selected) release(mc);
+                }
+            }
         }
     }
 
@@ -83,14 +111,20 @@ public class KokerMediaListenerService extends NotificationListenerService {
             return "♪  " + title.trim();
         } catch (Throwable t) {
             return null;
+        } finally {
+            release(mc);
         }
     }
 
     public static boolean isPlayingNow(Context ctx) {
         MediaController mc = getActiveController(ctx);
         if (mc == null) return false;
-        PlaybackState st = mc.getPlaybackState();
-        return st != null && st.getState() == PlaybackState.STATE_PLAYING;
+        try {
+            PlaybackState st = mc.getPlaybackState();
+            return st != null && st.getState() == PlaybackState.STATE_PLAYING;
+        } finally {
+            release(mc);
+        }
     }
 
     public static String getActivePlayingPackage(Context ctx) {
@@ -103,6 +137,7 @@ public class KokerMediaListenerService extends NotificationListenerService {
                 return mc.getPackageName();
             }
         } catch (Throwable ignored) {}
+        finally { release(mc); }
         return null;
     }
 
@@ -113,6 +148,7 @@ public class KokerMediaListenerService extends NotificationListenerService {
                 mc.getTransportControls().skipToNext();
                 return true;
             } catch (Throwable ignored) {}
+            finally { release(mc); }
         }
         sendTimedMediaKey(ctx, KeyEvent.KEYCODE_MEDIA_NEXT);
         return false;
@@ -125,6 +161,7 @@ public class KokerMediaListenerService extends NotificationListenerService {
                 mc.getTransportControls().skipToPrevious();
                 return true;
             } catch (Throwable ignored) {}
+            finally { release(mc); }
         }
         sendTimedMediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PREVIOUS);
         return false;
@@ -142,6 +179,7 @@ public class KokerMediaListenerService extends NotificationListenerService {
                 }
                 return true;
             } catch (Throwable ignored) {}
+            finally { release(mc); }
         }
         sendTimedMediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
         return false;
@@ -155,15 +193,19 @@ public class KokerMediaListenerService extends NotificationListenerService {
                 if (mgr != null) {
                     List<MediaController> list = mgr.getActiveSessions(new ComponentName(ctx, KokerMediaListenerService.class));
                     if (list != null) {
-                        for (MediaController mc : list) {
-                            try {
-                                PlaybackState st = mc.getPlaybackState();
-                                if (st != null && (st.getState() == PlaybackState.STATE_PLAYING
-                                        || st.getState() == PlaybackState.STATE_BUFFERING)) {
-                                    mc.getTransportControls().pause();
-                                    pausedAnyController = true;
-                                }
-                            } catch (Throwable ignored) {}
+                        try {
+                            for (MediaController mc : list) {
+                                try {
+                                    PlaybackState st = mc.getPlaybackState();
+                                    if (st != null && (st.getState() == PlaybackState.STATE_PLAYING
+                                            || st.getState() == PlaybackState.STATE_BUFFERING)) {
+                                        mc.getTransportControls().pause();
+                                        pausedAnyController = true;
+                                    }
+                                } catch (Throwable ignored) {}
+                            }
+                        } finally {
+                            for (MediaController mc : list) release(mc);
                         }
                     }
                 }

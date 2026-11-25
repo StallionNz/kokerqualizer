@@ -268,18 +268,20 @@ public class EqService extends Service {
                     }
                 } else if (BluetoothDevice.ACTION_ACL_CONNECTED.equals(a)) {
                     BluetoothDevice dev = extractBtDevice(intent);
-                    if (dev != null) handleBtConnected(dev.getAddress(), safeDevName(dev));
+                    String addr = safeBtAddress(dev);
+                    if (addr != null) handleBtConnected(addr, safeDevName(dev));
                 } else if (BluetoothDevice.ACTION_ACL_DISCONNECTED.equals(a)) {
-                    BluetoothDevice dev = extractBtDevice(intent);
-                    if (dev != null) handleBtDisconnected(dev.getAddress());
+                    String addr = safeBtAddress(extractBtDevice(intent));
+                    if (addr != null) handleBtDisconnected(addr);
                 } else if (BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED.equals(a)) {
                     int state = intent.getIntExtra(BluetoothA2dp.EXTRA_STATE, -1);
                     BluetoothDevice dev = extractBtDevice(intent);
-                    if (dev != null) {
+                    String addr = safeBtAddress(dev);
+                    if (addr != null) {
                         if (state == BluetoothA2dp.STATE_CONNECTED) {
-                            handleBtConnected(dev.getAddress(), safeDevName(dev));
+                            handleBtConnected(addr, safeDevName(dev));
                         } else if (state == BluetoothA2dp.STATE_DISCONNECTED) {
-                            handleBtDisconnected(dev.getAddress());
+                            handleBtDisconnected(addr);
                         }
                     }
                 }
@@ -303,10 +305,19 @@ public class EqService extends Service {
     @SuppressWarnings("deprecation")
     public static BluetoothDevice extractBtDevice(Intent intent) {
         if (intent == null) return null;
-        if (Build.VERSION.SDK_INT >= 33) {
-            return intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice.class);
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                return intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice.class);
+            }
+            return intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+        } catch (Throwable ignored) {
+            return null; // BLUETOOTH_CONNECT may have been revoked
         }
-        return intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+    }
+
+    private String safeBtAddress(BluetoothDevice dev) {
+        try { return dev == null ? null : dev.getAddress(); }
+        catch (SecurityException ignored) { return null; }
     }
 
     private String safeDevName(BluetoothDevice dev) {
