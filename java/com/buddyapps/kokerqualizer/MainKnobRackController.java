@@ -237,7 +237,7 @@ class MainKnobRackController {
         String[] styles = new String[]{"Tight", "Deep", "Boomy"};
         for (int i = 0; i < 3; i++) {
             final int st = i;
-            bassStyleBtns[i] = UiStyle.makePill(ctx, styles[i], false, 0xFF39FF14);
+            bassStyleBtns[i] = UiStyle.makePill(ctx, styles[i], false, UiStyle.ACCENT_GREEN);
             bassStyleBtns[i].setTextSize(11f);
             bassStyleBtns[i].setOnClickListener(v -> {
                 if (store.getSettings().presetLocked) { host.showLockedToast(); return; }

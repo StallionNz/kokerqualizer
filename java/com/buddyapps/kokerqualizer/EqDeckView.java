@@ -390,8 +390,10 @@ public class EqDeckView extends View {
     private String formatCompactDb(float g) {
         float abs = Math.abs(g);
         if (abs < 0.05f) return "0";
-        if (abs < 0.95f) return String.format(Locale.US, "%+.1f", g);
-        return String.format(Locale.US, "%+.0f", g);
+        String sign = g > 0f ? "+" : "";
+        // Cheaper than String.format: this runs for up to 15 labels on every draw frame.
+        if (abs < 0.95f) return sign + (Math.round(g * 10f) / 10f);
+        return sign + Math.round(g);
     }
 
     @Override

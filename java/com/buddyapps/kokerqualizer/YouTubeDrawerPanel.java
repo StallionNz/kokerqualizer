@@ -24,7 +24,7 @@ class YouTubeDrawerPanel {
         YouTubeStore.YtState ys = ytStore.getState();
         YouTubeStore.SavedPlaylist activePl = ytStore.getActivePlaylist();
         EqStore.EqPreset eqP = EqStore.get(ctx).getActivePreset();
-        int accent = eqP != null ? eqP.accentColor : 0xFF39FF14;
+        int accent = eqP != null ? eqP.accentColor : UiStyle.ACCENT_GREEN;
 
         LinearLayout wrap = new LinearLayout(ctx);
         wrap.setOrientation(LinearLayout.VERTICAL);

@@ -28,7 +28,7 @@ public class BubbleOrbView extends View {
         boolean isAmbient;        // True for orbiting outer stardust, false for 'K' dust
     }
 
-    private int accent = 0xFF39FF14;
+    private int accent = UiStyle.ACCENT_GREEN;
     private boolean eqOn = true;
     private boolean open = false;
     private boolean beatReactive = true;

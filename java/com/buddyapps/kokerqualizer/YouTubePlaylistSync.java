@@ -33,6 +33,7 @@ public class YouTubePlaylistSync {
 
     private static final Pattern LIST_PARAM = Pattern.compile("[?&]list=([A-Za-z0-9_-]{10,80})");
     private static final AtomicInteger SYNC_GEN = new AtomicInteger(0);
+    private static volatile HttpURLConnection activeConnection;
 
     public static String extractPlaylistId(String input) {
         if (input == null) return null;
@@ -62,6 +63,11 @@ public class YouTubePlaylistSync {
 
     public static void syncAsync(String playlistId, Callback callback) {
         final int gen = SYNC_GEN.incrementAndGet();
+        // A superseded sync must stop its network work, not just drop its callback.
+        HttpURLConnection previous = activeConnection;
+        if (previous != null) {
+            try { previous.disconnect(); } catch (Throwable ignored) {}
+        }
         final Handler main = new Handler(Looper.getMainLooper());
         new Thread(() -> {
             try {
@@ -317,6 +323,7 @@ public class YouTubePlaylistSync {
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(urlStr).openConnection();
+            activeConnection = conn;
             conn.setConnectTimeout(10000);
             conn.setReadTimeout(12000);
             // Desktop Chrome UA ensures clean unescaped JSON ytInitialData with up to 100 tracks!
@@ -345,6 +352,7 @@ public class YouTubePlaylistSync {
                 return sb.toString();
             }
         } finally {
+            if (activeConnection == conn) activeConnection = null;
             if (conn != null) conn.disconnect();
         }
     }

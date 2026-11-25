@@ -24,6 +24,10 @@ import android.os.Looper;
  * background playlist sync scheduler, and Car Mode / Floating Orb RemoteBridge.
  */
 class MainYouTubeController {
+    private static final long AUTO_ADVANCE_GUARD_MS = 1800L;
+    private static final long PREF_SAVE_DEBOUNCE_MS = 600L;
+    private static final long PLAYLIST_SYNC_INTERVAL_MS = 15L * 60L * 1000L;
+
     interface Host {
         void openYouTubePanel();
         void showSleepTimerDialog();
@@ -67,7 +71,7 @@ class MainYouTubeController {
             if (ytStore != null && ytStore.getState().autoSyncOnStartup && ytStore.getActivePlaylist() != null) {
                 syncActiveYouTubePlaylist(false);
             }
-            ytAutoSyncHandler.postDelayed(this, 15 * 60 * 1000L);
+            ytAutoSyncHandler.postDelayed(this, PLAYLIST_SYNC_INTERVAL_MS);
         }
     };
 
@@ -96,7 +100,7 @@ class MainYouTubeController {
         emptyLbl.setTextSize(12.5f);
         ytEmptyRow.addView(emptyLbl, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView addBtn = UiStyle.makePill(activity, "+ Add", true, 0xFF39FF14);
+        TextView addBtn = UiStyle.makePill(activity, "+ Add", true, UiStyle.ACCENT_GREEN);
         addBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, activity);
             DrawerPanels.showAddYouTubePlaylistDialog(activity, host.getDrawerHost());
@@ -121,7 +125,7 @@ class MainYouTubeController {
         ytHeaderTitle.setEllipsize(TextUtils.TruncateAt.END);
         hdr.addView(ytHeaderTitle, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        ytSyncBtn = UiStyle.makePill(activity, "↻", false, 0xFF39FF14);
+        ytSyncBtn = UiStyle.makePill(activity, "↻", false, UiStyle.ACCENT_GREEN);
         ytSyncBtn.setTextSize(11f);
         ytSyncBtn.setPadding(UiStyle.dp(activity, 8), UiStyle.dp(activity, 4), UiStyle.dp(activity, 8), UiStyle.dp(activity, 4));
         ytSyncBtn.setOnClickListener(v -> {
@@ -131,7 +135,7 @@ class MainYouTubeController {
         int gap5 = UiStyle.dp(activity, 5);
         hdr.addView(ytSyncBtn, UiStyle.wrapLp(gap5, 0));
 
-        ytVideoToggleBtn = UiStyle.makePill(activity, "🎬 Video", true, 0xFF39FF14);
+        ytVideoToggleBtn = UiStyle.makePill(activity, "🎬 Video", true, UiStyle.ACCENT_GREEN);
         ytVideoToggleBtn.setTextSize(10.5f);
         ytVideoToggleBtn.setPadding(UiStyle.dp(activity, 8), UiStyle.dp(activity, 4), UiStyle.dp(activity, 8), UiStyle.dp(activity, 4));
         ytVideoToggleBtn.setOnClickListener(v -> {
@@ -146,7 +150,7 @@ class MainYouTubeController {
         });
         hdr.addView(ytVideoToggleBtn, UiStyle.wrapLp(gap5, 0));
 
-        ytListBtn = UiStyle.makePill(activity, "≡ List", false, 0xFF39FF14);
+        ytListBtn = UiStyle.makePill(activity, "≡ List", false, UiStyle.ACCENT_GREEN);
         ytListBtn.setTextSize(10.5f);
         ytListBtn.setPadding(UiStyle.dp(activity, 9), UiStyle.dp(activity, 4), UiStyle.dp(activity, 9), UiStyle.dp(activity, 4));
         ytListBtn.setOnClickListener(v -> {
@@ -191,12 +195,12 @@ class MainYouTubeController {
 
             @Override
             public void onWebUrlVisited(String url) {
-                if (ytStore != null && url != null) {
+                if (ytStore != null && url != null && url.contains("youtube.com/watch")) {
                     ytStore.getState().lastWebUrl = url;
                     // WebView page finishes fire on the main thread; write prefs off-thread
                     // and coalesce rapid navigation into a single save.
                     ytWebSaveHandler.removeCallbacks(ytWebSaveTask);
-                    ytWebSaveHandler.postDelayed(ytWebSaveTask, 600);
+                    ytWebSaveHandler.postDelayed(ytWebSaveTask, PREF_SAVE_DEBOUNCE_MS);
                 }
             }
 
@@ -236,20 +240,20 @@ class MainYouTubeController {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         crLp.topMargin = UiStyle.dp(activity, 8);
 
-        ytPrevBtn = UiStyle.makePill(activity, "⏮ Prev", false, 0xFF39FF14);
+        ytPrevBtn = UiStyle.makePill(activity, "⏮ Prev", false, UiStyle.ACCENT_GREEN);
         ytPrevBtn.setOnClickListener(v -> { UiStyle.hapticTick(v, activity); stepTrack(-1); });
 
-        ytPlayBtn = UiStyle.makePill(activity, "▶ Play", true, 0xFF39FF14);
+        ytPlayBtn = UiStyle.makePill(activity, "▶ Play", true, UiStyle.ACCENT_GREEN);
         ytPlayBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, activity);
             ytPlayerView.togglePlayPause();
             refreshCard();
         });
 
-        ytNextBtn = UiStyle.makePill(activity, "Next ⏭", false, 0xFF39FF14);
+        ytNextBtn = UiStyle.makePill(activity, "Next ⏭", false, UiStyle.ACCENT_GREEN);
         ytNextBtn.setOnClickListener(v -> { UiStyle.hapticTick(v, activity); stepTrack(1); });
 
-        ytShuffleBtn = UiStyle.makePill(activity, "🔀", false, 0xFF39FF14);
+        ytShuffleBtn = UiStyle.makePill(activity, "🔀", false, UiStyle.ACCENT_GREEN);
         ytShuffleBtn.setPadding(UiStyle.dp(activity, 8), UiStyle.dp(activity, 5), UiStyle.dp(activity, 8), UiStyle.dp(activity, 5));
         ytShuffleBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, activity);
@@ -272,7 +276,7 @@ class MainYouTubeController {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         erLp.topMargin = UiStyle.dp(activity, 6);
 
-        ytRepeatBtn = UiStyle.makePill(activity, "🔁 Repeat", false, 0xFF39FF14);
+        ytRepeatBtn = UiStyle.makePill(activity, "🔁 Repeat", false, UiStyle.ACCENT_GREEN);
         ytRepeatBtn.setTextSize(10.5f);
         ytRepeatBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, activity);
@@ -281,7 +285,7 @@ class MainYouTubeController {
             refreshCard();
         });
 
-        ytSpeedBtn = UiStyle.makePill(activity, "1.0x", false, 0xFF39FF14);
+        ytSpeedBtn = UiStyle.makePill(activity, "1.0x", false, UiStyle.ACCENT_GREEN);
         ytSpeedBtn.setTextSize(10.5f);
         ytSpeedBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, activity);
@@ -293,7 +297,7 @@ class MainYouTubeController {
             refreshCard();
         });
 
-        ytSleepBtn = UiStyle.makePill(activity, "⏰ Sleep", false, 0xFF39FF14);
+        ytSleepBtn = UiStyle.makePill(activity, "⏰ Sleep", false, UiStyle.ACCENT_GREEN);
         ytSleepBtn.setTextSize(10.5f);
         ytSleepBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, activity);
@@ -357,7 +361,7 @@ class MainYouTubeController {
             ytPlayerView.setFullWebMode(true);
             ytPlayerView.loadDirectUrl("https://m.youtube.com/");
         }
-        ytAutoSyncHandler.postDelayed(ytPeriodicSync, 15 * 60 * 1000L);
+        ytAutoSyncHandler.postDelayed(ytPeriodicSync, PLAYLIST_SYNC_INTERVAL_MS);
     }
 
     void stopAndReset() {
@@ -384,7 +388,7 @@ class MainYouTubeController {
     void refreshCard() {
         if (ytCard == null || ytStore == null) return;
         EqStore.EqPreset eqP = store.getActivePreset();
-        int accent = eqP != null ? eqP.accentColor : 0xFF39FF14;
+        int accent = eqP != null ? eqP.accentColor : UiStyle.ACCENT_GREEN;
         YouTubeStore.SavedPlaylist pl = ytStore.getActivePlaylist();
         YouTubeStore.YtState ys = ytStore.getState();
 
@@ -485,7 +489,7 @@ class MainYouTubeController {
      */
     synchronized String autoAdvanceTrackId() {
         long now = System.currentTimeMillis();
-        if (now - lastAutoAdvanceMs < 1800) return "";
+        if (now - lastAutoAdvanceMs < AUTO_ADVANCE_GUARD_MS) return "";
         if (SleepTimerManager.get(activity).onTrackFinished()) return "";
         lastAutoAdvanceMs = now;
 

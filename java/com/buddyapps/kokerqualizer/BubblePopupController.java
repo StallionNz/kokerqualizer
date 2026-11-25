@@ -109,13 +109,13 @@ class BubblePopupController {
 
         popBrandTv = new TextView(ctx);
         popBrandTv.setText("KOKERQUALIZER");
-        popBrandTv.setTextColor(0xFF39FF14);
+        popBrandTv.setTextColor(UiStyle.ACCENT_GREEN);
         popBrandTv.setTextSize(13f);
         popBrandTv.setTypeface(null, android.graphics.Typeface.BOLD);
         popBrandTv.setLetterSpacing(0.08f);
         hdr.addView(popBrandTv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView fullBtn = UiStyle.makePill(ctx, "Deck", false, 0xFF39FF14);
+        TextView fullBtn = UiStyle.makePill(ctx, "Deck", false, UiStyle.ACCENT_GREEN);
         fullBtn.setTextSize(10.5f);
         fullBtn.setPadding(UiStyle.dp(ctx, 9), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 9), UiStyle.dp(ctx, 4));
         fullBtn.setOnClickListener(v -> {
@@ -129,7 +129,7 @@ class BubblePopupController {
         int gapPx = UiStyle.dp(ctx, 5);
         hdr.addView(fullBtn, UiStyle.wrapLp(gapPx, 0));
 
-        TextView carBtn = UiStyle.makePill(ctx, "🚗 Car", false, 0xFF39FF14);
+        TextView carBtn = UiStyle.makePill(ctx, "🚗 Car", false, UiStyle.ACCENT_GREEN);
         carBtn.setTextSize(10.5f);
         carBtn.setPadding(UiStyle.dp(ctx, 9), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 9), UiStyle.dp(ctx, 4));
         carBtn.setOnClickListener(v -> {
@@ -167,7 +167,7 @@ class BubblePopupController {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         prLp.topMargin = UiStyle.dp(ctx, 10);
 
-        TextView prevP = UiStyle.makePill(ctx, "◀", false, 0xFF39FF14);
+        TextView prevP = UiStyle.makePill(ctx, "◀", false, UiStyle.ACCENT_GREEN);
         prevP.setOnClickListener(v -> {
             UiStyle.hapticTick(v, ctx);
             EqStore.get(ctx).cyclePreset(-1);
@@ -185,7 +185,7 @@ class BubblePopupController {
         popPresetTv.setEllipsize(TextUtils.TruncateAt.END);
         pRow.addView(popPresetTv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView nextP = UiStyle.makePill(ctx, "▶", false, 0xFF39FF14);
+        TextView nextP = UiStyle.makePill(ctx, "▶", false, UiStyle.ACCENT_GREEN);
         nextP.setOnClickListener(v -> {
             UiStyle.hapticTick(v, ctx);
             EqStore.get(ctx).cyclePreset(1);
@@ -214,7 +214,7 @@ class BubblePopupController {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         tLp.topMargin = UiStyle.dp(ctx, 10);
 
-        popPowerBtn = UiStyle.makePill(ctx, "● ON", true, 0xFF39FF14);
+        popPowerBtn = UiStyle.makePill(ctx, "● ON", true, UiStyle.ACCENT_GREEN);
         popPowerBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, ctx);
             EqStore.Settings s = EqStore.get(ctx).getSettings();
@@ -321,19 +321,19 @@ class BubblePopupController {
         LinearLayout mRow = new LinearLayout(ctx);
         mRow.setOrientation(LinearLayout.HORIZONTAL);
 
-        TextView mPrev = UiStyle.makePill(ctx, "⏮ Prev", false, 0xFF39FF14);
+        TextView mPrev = UiStyle.makePill(ctx, "⏮ Prev", false, UiStyle.ACCENT_GREEN);
         mPrev.setOnClickListener(v -> {
             UiStyle.hapticTick(v, ctx);
             dispatchMediaControl(-1);
         });
 
-        popPlayBtn = UiStyle.makePill(ctx, "⏯ Play", true, 0xFF39FF14);
+        popPlayBtn = UiStyle.makePill(ctx, "⏯ Play", true, UiStyle.ACCENT_GREEN);
         popPlayBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, ctx);
             dispatchMediaControl(0);
         });
 
-        TextView mNext = UiStyle.makePill(ctx, "Next ⏭", false, 0xFF39FF14);
+        TextView mNext = UiStyle.makePill(ctx, "Next ⏭", false, UiStyle.ACCENT_GREEN);
         mNext.setOnClickListener(v -> {
             UiStyle.hapticTick(v, ctx);
             dispatchMediaControl(1);
@@ -482,7 +482,7 @@ class BubblePopupController {
     void refreshNowPlaying() {
         if (popNowPlayingTv == null || popPlayBtn == null) return;
         EqStore.EqPreset p = EqStore.get(ctx).getActivePreset();
-        int accent = p != null ? p.accentColor : 0xFF39FF14;
+        int accent = p != null ? p.accentColor : UiStyle.ACCENT_GREEN;
         YouTubePlayerView.RemoteBridge inApp = preferredBridge();
         if (inApp != null) {
             popNowPlayingTv.setText(inApp.getNowPlayingLabel());

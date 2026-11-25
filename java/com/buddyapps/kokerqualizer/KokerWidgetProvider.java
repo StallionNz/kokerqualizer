@@ -64,7 +64,7 @@ public class KokerWidgetProvider extends AppWidgetProvider {
         EqStore store = EqStore.get(ctx);
         boolean on = store.getSettings().eqEnabled;
         EqStore.EqPreset p = store.getActivePreset();
-        int accent = p != null ? p.accentColor : 0xFF39FF14;
+        int accent = p != null ? p.accentColor : UiStyle.ACCENT_GREEN;
 
         RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_koker);
         rv.setTextViewText(R.id.widget_preset, p != null ? p.name : "Flat");

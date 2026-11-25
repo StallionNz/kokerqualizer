@@ -26,7 +26,7 @@ class PresetPanels {
     static View buildPresetsPanel(Context ctx, DrawerPanels.Host host, boolean[] favOnlyRef, String[] searchRef) {
         EqStore store = EqStore.get(ctx);
         EqStore.EqPreset active = store.getActivePreset();
-        int accent = active != null ? active.accentColor : 0xFF39FF14;
+        int accent = active != null ? active.accentColor : UiStyle.ACCENT_GREEN;
 
         LinearLayout wrap = new LinearLayout(ctx);
         wrap.setOrientation(LinearLayout.VERTICAL);

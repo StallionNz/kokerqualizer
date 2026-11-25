@@ -13,7 +13,7 @@ import java.util.Arrays;
 
 public class VisualizerView extends View {
     private int mode = EqStore.VIZ_BARS;
-    private int accentColor = 0xFF39FF14;
+    private int accentColor = UiStyle.ACCENT_GREEN;
     private boolean eqActive = true;
     private int decaySpeed = 1;           // #13 0=Slow, 1=Med, 2=Fast
     private boolean gradientBars = false; // #14 multi-color neon gradient
@@ -186,7 +186,7 @@ public class VisualizerView extends View {
         if (gradientBars && eqActive) {
             barPaint.setShader(new LinearGradient(
                     pad, 0, w - pad, 0,
-                    new int[]{0xFF39FF14, 0xFF00E5FF, 0xFFB388FF, 0xFFFF2E93},
+                    new int[]{UiStyle.ACCENT_GREEN, 0xFF00E5FF, 0xFFB388FF, 0xFFFF2E93},
                     new float[]{0f, 0.35f, 0.70f, 1f},
                     Shader.TileMode.CLAMP));
         } else {

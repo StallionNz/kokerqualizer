@@ -46,6 +46,7 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
     private static final int REQ_NOTIF_PERM = 103;
     private static final int REQ_EXPORT_JSON = 201;
     private static final int REQ_IMPORT_JSON = 202;
+    private static final int MAX_IMPORT_BYTES = 2 * 1024 * 1024;
 
     private EqStore store;
     private YouTubeStore ytStore;
@@ -407,7 +408,7 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
         titleTv.setEllipsize(TextUtils.TruncateAt.END);
         topHeader.addView(titleTv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        bubblePill = UiStyle.makePill(this, "🫧", false, 0xFF39FF14);
+        bubblePill = UiStyle.makePill(this, "🫧", false, UiStyle.ACCENT_GREEN);
         bubblePill.setTextSize(12f);
         bubblePill.setPadding(UiStyle.dp(this, 8), UiStyle.dp(this, 4), UiStyle.dp(this, 8), UiStyle.dp(this, 4));
         bubblePill.setOnClickListener(v -> {
@@ -476,7 +477,7 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
         String[] labels = new String[]{"Bars", "Wave", "VU", "Mirror"};
         for (int i = 0; i < 4; i++) {
             final int mode = i;
-            vizModeBtns[i] = UiStyle.makePill(this, labels[i], i == 0, 0xFF39FF14);
+            vizModeBtns[i] = UiStyle.makePill(this, labels[i], i == 0, UiStyle.ACCENT_GREEN);
             vizModeBtns[i].setTextSize(10f);
             vizModeBtns[i].setPadding(UiStyle.dp(this, 8), UiStyle.dp(this, 4), UiStyle.dp(this, 8), UiStyle.dp(this, 4));
             vizModeBtns[i].setOnClickListener(v -> {
@@ -575,7 +576,7 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
         });
         row.addView(activePresetNameTv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        quickFavBtn = UiStyle.makePill(this, "★", false, 0xFF39FF14);
+        quickFavBtn = UiStyle.makePill(this, "★", false, UiStyle.ACCENT_GREEN);
         quickFavBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, this);
             EqStore.EqPreset p = store.getActivePreset();
@@ -589,7 +590,7 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
         fLp.rightMargin = UiStyle.dp(this, 6);
         row.addView(quickFavBtn, fLp);
 
-        quickSaveBtn = UiStyle.makePill(this, "+ Save As", false, 0xFF39FF14);
+        quickSaveBtn = UiStyle.makePill(this, "+ Save As", false, UiStyle.ACCENT_GREEN);
         quickSaveBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, this);
             DrawerPanels.showSaveAsDialog(this, store, store.getActivePreset(), this);
@@ -1055,7 +1056,7 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
     }
 
     private TextView addToolbarPill(LinearLayout row, String label, int rightMargin, View.OnClickListener l) {
-        TextView tv = UiStyle.makePill(this, label, false, 0xFF39FF14);
+        TextView tv = UiStyle.makePill(this, label, false, UiStyle.ACCENT_GREEN);
         tv.setOnClickListener(v -> {
             UiStyle.hapticTick(v, this);
             l.onClick(v);
@@ -1296,7 +1297,7 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
 
     private void updateStatusBadge(String text, boolean isActive) {
         EqStore.EqPreset p = store.getActivePreset();
-        int accent = p != null ? p.accentColor : 0xFF39FF14;
+        int accent = p != null ? p.accentColor : UiStyle.ACCENT_GREEN;
         int col = isActive ? accent : 0xFF94A3B8;
         statusPill.setText((isActive ? "● " : "○ ") + text);
         statusPill.setTextColor(col);
@@ -1307,7 +1308,7 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
 
     private void refreshUndoRedoPills() {
         EqStore.EqPreset p = store.getActivePreset();
-        int accent = p != null ? p.accentColor : 0xFF39FF14;
+        int accent = p != null ? p.accentColor : UiStyle.ACCENT_GREEN;
         UiStyle.stylePill(this, btnUndo, !undoStack.isEmpty(), accent);
         UiStyle.stylePill(this, btnRedo, !redoStack.isEmpty(), accent);
     }
@@ -1449,14 +1450,26 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         if (requestCode == REQ_EXPORT_JSON) {
-            try (OutputStream os = getContentResolver().openOutputStream(uri)) {
-                if (os != null) {
-                    os.write(store.exportAllJson().getBytes(StandardCharsets.UTF_8));
-                    Toast.makeText(this, "Backup saved!", Toast.LENGTH_SHORT).show();
+            final Uri exportUri = uri;
+            new Thread(() -> {
+                boolean ok = false;
+                String message = "Export failed";
+                try (OutputStream os = getContentResolver().openOutputStream(exportUri)) {
+                    if (os != null) {
+                        os.write(store.exportAllJson().getBytes(StandardCharsets.UTF_8));
+                        message = "Backup saved!";
+                        ok = true;
+                    }
+                } catch (Throwable t) {
+                    message = "Export failed: " + t.getMessage();
                 }
-            } catch (Throwable t) {
-                Toast.makeText(this, "Export failed: " + t.getMessage(), Toast.LENGTH_SHORT).show();
-            }
+                final String resultMessage = message;
+                final boolean exported = ok;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(this, resultMessage, Toast.LENGTH_SHORT).show();
+                });
+            }, "KokerExport").start();
         } else if (requestCode == REQ_IMPORT_JSON) {
             final Uri importUri = uri;
             new Thread(() -> {
@@ -1470,7 +1483,7 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
                         String line;
                         while ((line = br.readLine()) != null) {
                             sb.append(line).append('\n');
-                            if (sb.length() > 2 * 1024 * 1024) {
+                            if (sb.length() > MAX_IMPORT_BYTES) {
                                 throw new IllegalArgumentException("Backup file too large (>2 MB)");
                             }
                         }

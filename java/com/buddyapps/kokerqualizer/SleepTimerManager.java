@@ -23,6 +23,7 @@ public class SleepTimerManager {
     private volatile long endTimeMs = 0L;
     private volatile boolean stopAfterCurrentTrack = false;
     private volatile Listener listener;
+    private volatile String statusLabel = "⏰ Sleep";
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -33,6 +34,7 @@ public class SleepTimerManager {
                 endTimeMs = 0L;
                 stopAfterCurrentTrack = false;
                 EqEngine.get(appCtx).setSleepFadeDb(0f);
+                updateStatusLabel();
                 notifyListener();
                 EqService.shutdownAppAndMusic(appCtx);
                 return;
@@ -42,9 +44,11 @@ public class SleepTimerManager {
                 float frac = 1f - (remMs / 5000f); // 0 -> 1
                 EqEngine.get(appCtx).setSleepFadeDb(-frac * 32f);
                 EqEngine.get(appCtx).applyCurrent();
+                updateStatusLabel();
                 notifyListener();
                 handler.postDelayed(this, 250);
             } else {
+                updateStatusLabel();
                 notifyListener();
                 handler.postDelayed(this, 1000);
             }
@@ -76,6 +80,7 @@ public class SleepTimerManager {
         cancel();
         if (minutes <= 0) return;
         endTimeMs = System.currentTimeMillis() + minutes * 60_000L;
+        updateStatusLabel();
         handler.post(tick);
         notifyListener();
     }
@@ -83,6 +88,7 @@ public class SleepTimerManager {
     public void setStopAfterCurrentTrack() {
         cancel();
         stopAfterCurrentTrack = true;
+        updateStatusLabel();
         notifyListener();
     }
 
@@ -96,6 +102,7 @@ public class SleepTimerManager {
         endTimeMs = 0L;
         stopAfterCurrentTrack = false;
         EqEngine.get(appCtx).setSleepFadeDb(0f);
+        updateStatusLabel();
         notifyListener();
     }
 
@@ -110,19 +117,31 @@ public class SleepTimerManager {
         endTimeMs = 0L;
         handler.removeCallbacks(tick);
         EqEngine.get(appCtx).setSleepFadeDb(0f);
+        updateStatusLabel();
         notifyListener();
         handler.post(() -> EqService.shutdownAppAndMusic(appCtx));
         return true;
     }
 
     public String getStatusLabel() {
-        if (stopAfterCurrentTrack) return "⏰ Track End";
-        if (endTimeMs <= 0L) return "⏰ Sleep";
+        return statusLabel;
+    }
+
+    private void updateStatusLabel() {
+        if (stopAfterCurrentTrack) {
+            statusLabel = "⏰ Track End";
+            return;
+        }
+        if (endTimeMs <= 0L) {
+            statusLabel = "⏰ Sleep";
+            return;
+        }
         long remSec = Math.max(0L, (endTimeMs - System.currentTimeMillis()) / 1000L);
         long mins = remSec / 60L;
         long secs = remSec % 60L;
-        if (mins >= 1) return String.format(Locale.US, "⏰ %d:%02d", mins, secs);
-        return String.format(Locale.US, "⏰ %ds", secs);
+        statusLabel = mins >= 1
+                ? String.format(Locale.US, "⏰ %d:%02d", mins, secs)
+                : String.format(Locale.US, "⏰ %ds", secs);
     }
 
     private void notifyListener() {

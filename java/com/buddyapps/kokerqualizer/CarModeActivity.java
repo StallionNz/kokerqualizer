@@ -300,7 +300,7 @@ public class CarModeActivity extends Activity {
         root.removeAllViews();
         EqStore.Settings s = store.getSettings();
         EqStore.EqPreset active = store.getActivePreset();
-        int accent = active != null ? active.accentColor : 0xFF39FF14;
+        int accent = active != null ? active.accentColor : UiStyle.ACCENT_GREEN;
         boolean landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
 
         backdropViz.setMode(EqStore.VIZ_BARS);
@@ -694,7 +694,7 @@ public class CarModeActivity extends Activity {
     private void refreshNowPlayingStrip() {
         if (nowPlayingTv == null) return;
         EqStore.EqPreset active = store.getActivePreset();
-        int accent = active != null ? active.accentColor : 0xFF39FF14;
+        int accent = active != null ? active.accentColor : UiStyle.ACCENT_GREEN;
 
         if (shouldControlInAppYouTube()) {
             YouTubePlayerView.RemoteBridge inApp = YouTubePlayerView.getActiveRemoteBridge();

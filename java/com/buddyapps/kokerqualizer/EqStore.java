@@ -126,7 +126,8 @@ public class EqStore {
         public String notes = "";              // #17 custom preset note
 
         public EqPreset copy(String newId, String newName, boolean isBuiltIn) {
-            ensureBandArrays(this);
+            float[] b10 = normalized10(this);
+            float[] b15 = normalized15(this);
             EqPreset p = new EqPreset();
             p.id = newId;
             p.name = newName;
@@ -134,8 +135,8 @@ public class EqStore {
             p.builtIn = isBuiltIn;
             p.favorite = favorite;
             p.pinnedCar = pinnedCar;
-            p.bands10 = Arrays.copyOf(bands10, 10);
-            p.bands15 = Arrays.copyOf(bands15, 15);
+            p.bands10 = b10;
+            p.bands15 = b15;
             p.bassBoost = bassBoost;
             p.bassStyle = bassStyle;
             p.punchMbc = punchMbc;
@@ -166,12 +167,13 @@ public class EqStore {
                 o.put("builtIn", builtIn);
                 o.put("favorite", favorite);
                 o.put("pinnedCar", pinnedCar);
-                ensureBandArrays(this);
+                float[] b10 = normalized10(this);
+                float[] b15 = normalized15(this);
                 JSONArray arr10 = new JSONArray();
-                for (int i = 0; i < 10; i++) arr10.put((double) bands10[i]);
+                for (int i = 0; i < 10; i++) arr10.put((double) b10[i]);
                 o.put("bands10", arr10);
                 JSONArray arr15 = new JSONArray();
-                for (int i = 0; i < 15; i++) arr15.put((double) bands15[i]);
+                for (int i = 0; i < 15; i++) arr15.put((double) b15[i]);
                 o.put("bands15", arr15);
                 o.put("bassBoost", (double) bassBoost);
                 o.put("bassStyle", bassStyle);
@@ -197,9 +199,9 @@ public class EqStore {
 
         public static EqPreset fromJson(JSONObject o) {
             EqPreset p = new EqPreset();
-            p.id = o.optString("id", "").trim();
+            p.id = optStr(o, "id", "");
             if (p.id.isEmpty()) p.id = "usr_" + UUID.randomUUID().toString().substring(0, 8);
-            p.name = o.optString("name", "").trim();
+            p.name = optStr(o, "name", "");
             if (p.name.isEmpty()) p.name = "Custom";
             p.accentColor = o.optInt("accentColor", DEFAULT_ACCENT);
             p.builtIn = o.optBoolean("builtIn", false);
@@ -235,8 +237,8 @@ public class EqStore {
             p.limiterCeilingMode = Math.max(0, Math.min(2, o.optInt("limiterCeilingMode", LIM_SAFE)));
             p.bassTiltDb = clamp((float) o.optDouble("bassTiltDb", 0.0), -6f, 6f);
             p.trebleTiltDb = clamp((float) o.optDouble("trebleTiltDb", 0.0), -6f, 6f);
-            p.tags = o.optString("tags", "");
-            p.notes = o.optString("notes", "");
+            p.tags = optStr(o, "tags", "");
+            p.notes = optStr(o, "notes", "");
             return p;
         }
     }
@@ -400,15 +402,6 @@ public class EqStore {
             return o;
         }
 
-        /** Android's optString returns the literal "null" for a JSON null; ids must fall back instead. */
-        private static String optStringOr(JSONObject o, String name, String fallback) {
-            if (o == null || !o.has(name)) return fallback;
-            String v = o.optString(name, fallback);
-            if (v == null) return fallback;
-            v = v.trim();
-            return (v.isEmpty() || "null".equals(v)) ? fallback : v;
-        }
-
         public static Settings fromJson(JSONObject o) {
             Settings s = new Settings();
             if (o == null) return s;
@@ -429,7 +422,7 @@ public class EqStore {
             s.highwayBoost = o.optBoolean("highwayBoost", false);
             s.carVizBackdrop = o.optBoolean("carVizBackdrop", true);
             s.wiredAutoSwitch = o.optBoolean("wiredAutoSwitch", true);
-            s.wiredPresetId = optStringOr(o, "wiredPresetId", "headphones");
+            s.wiredPresetId = optStr(o, "wiredPresetId", "headphones");
             s.visualizerMode = Math.max(0, Math.min(3, o.optInt("visualizerMode", VIZ_BARS)));
             s.hookMode = Math.max(0, Math.min(2, o.optInt("hookMode", HOOK_DUAL)));
             s.startOnBoot = o.optBoolean("startOnBoot", true);
@@ -445,21 +438,21 @@ public class EqStore {
             s.vizDecaySpeed = Math.max(0, Math.min(2, o.optInt("vizDecaySpeed", 1)));
             s.vizGradientBars = o.optBoolean("vizGradientBars", false);
             s.compactDeckMode = o.optBoolean("compactDeckMode", false);
-            s.comparePresetId = o.has("comparePresetId") ? optStringOr(o, "comparePresetId", null) : null;
+            s.comparePresetId = o.has("comparePresetId") ? optStr(o, "comparePresetId", null) : null;
             s.bottomBarPulse = o.optBoolean("bottomBarPulse", true);
             s.orbBeatReactive = o.optBoolean("orbBeatReactive", true);
             s.orbSizeMode = Math.max(0, Math.min(2, o.optInt("orbSizeMode", 1)));
             s.orbAutoFade = o.optBoolean("orbAutoFade", true);
             s.orbDoubleTapAction = Math.max(0, Math.min(3, o.optInt("orbDoubleTapAction", ORB_DT_POPUP)));
-            String ol = optStringOr(o, "orbLetter", "K");
+            String ol = optStr(o, "orbLetter", "K");
             s.orbLetter = firstCodePoint(ol, "K");
             s.orbAutoTuckLandscape = o.optBoolean("orbAutoTuckLandscape", false);
             s.carVoiceAnnounce = o.optBoolean("carVoiceAnnounce", false);
             s.carNightDim = o.optBoolean("carNightDim", false);
             s.carGpsHighway = o.optBoolean("carGpsHighway", false);
             s.perAppAutoSwitch = o.optBoolean("perAppAutoSwitch", false);
-            s.activePresetId = optStringOr(o, "activePresetId", "car_bass");
-            s.phonePresetId = optStringOr(o, "phonePresetId", "phone_speaker");
+            s.activePresetId = optStr(o, "activePresetId", "car_bass");
+            s.phonePresetId = optStr(o, "phonePresetId", "phone_speaker");
             return s;
         }
     }
@@ -932,12 +925,8 @@ public class EqStore {
     /** Keep a preset's band arrays at 10 and 15 entries so DSP and undo never crash. */
     public static void ensureBandArrays(EqPreset p) {
         if (p == null) return;
-        p.bands10 = fitBands(p.bands10, 10);
-        if (p.bands15 == null || p.bands15.length == 0) {
-            p.bands15 = resample10To15(p.bands10);
-        } else {
-            p.bands15 = fitBands(p.bands15, 15);
-        }
+        p.bands10 = normalized10(p);
+        p.bands15 = normalized15(p);
     }
 
     private static float[] fitBands(float[] src, int n) {
@@ -945,6 +934,25 @@ public class EqStore {
         if (src == null || n <= 0) return out;
         System.arraycopy(src, 0, out, 0, Math.min(n, src.length));
         return out;
+    }
+
+    /** Non-mutating band normalization used by copy() and toJson(). */
+    private static float[] normalized10(EqPreset p) {
+        return fitBands(p.bands10, 10);
+    }
+
+    private static float[] normalized15(EqPreset p) {
+        if (p.bands15 == null || p.bands15.length == 0) return resample10To15(normalized10(p));
+        return fitBands(p.bands15, 15);
+    }
+
+    /** Android's optString returns the literal "null" for a JSON null; fall back instead. */
+    private static String optStr(JSONObject o, String name, String fallback) {
+        if (o == null || !o.has(name)) return fallback;
+        String v = o.optString(name, fallback);
+        if (v == null) return fallback;
+        v = v.trim();
+        return (v.isEmpty() || "null".equals(v)) ? fallback : v;
     }
 
     public static float clamp(float v, float min, float max) {

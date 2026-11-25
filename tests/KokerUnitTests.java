@@ -122,6 +122,22 @@ public class KokerUnitTests {
         check("watch url video-only empty video is blank",
                 "".equals(YouTubePlayerView.watchUrl(null, "PLabcdefghij1234", true)));
 
+        // 9. Preset copy purity, band normalization and label defaults
+        EqStore.EqPreset srcPreset = new EqStore.EqPreset();
+        srcPreset.bands10 = new float[]{1f, 2f, 3f};
+        srcPreset.bands15 = null;
+        EqStore.EqPreset copied = srcPreset.copy("copy_id", "Copy", false);
+        check("copy leaves source arrays untouched", srcPreset.bands10.length == 3 && srcPreset.bands15 == null);
+        check("copy normalizes to 10 bands", copied.bands10.length == 10);
+        check("copy derives 15 bands", copied.bands15.length == 15 && copied.bands15[0] == 1f);
+        EqStore.apply5BandChange(copied, 0, 9f);
+        check("5-band edit updates both arrays", copied.bands10[0] == 9f && copied.bands10[1] == 9f && copied.bands15[0] > 0f);
+        check("resample null -> 15 zeros", EqStore.resample10To15(null).length == 15 && EqStore.resample10To15(null)[14] == 0f);
+        check("to5Bands null -> 5 zeros", EqStore.to5Bands(null).length == 5);
+        check("limiter label studio", "-3.0dB Studio".equals(EqStore.limiterCeilingLabel(2)));
+        check("unknown bass style falls back", "Tight".equals(EqStore.bassStyleName(99)));
+        check("unknown reverb falls back", "Off".equals(EqStore.reverbName(99)));
+
         System.out.println("KokerUnitTests: " + passed + " passed, " + failed + " failed.");
         if (failed > 0) System.exit(1);
     }

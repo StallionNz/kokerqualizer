@@ -30,7 +30,7 @@ public class RotaryKnobView extends View {
     private boolean bipolar = false; // true for Preamp / L-R Balance
     private boolean locked = false;
     private boolean enabledVisual = true;
-    private int accentColor = 0xFF39FF14;
+    private int accentColor = UiStyle.ACCENT_GREEN;
     private Formatter formatter;
     private Listener listener;
 

@@ -159,7 +159,7 @@ class MainNavigationController {
         subPanelHeader.setGravity(Gravity.CENTER_VERTICAL);
         subPanelHeader.setPadding(UiStyle.dp(activity, 14), UiStyle.dp(activity, 12), UiStyle.dp(activity, 14), UiStyle.dp(activity, 12));
 
-        TextView backBtn = UiStyle.makePill(activity, "◀ Back to Deck", false, 0xFF39FF14);
+        TextView backBtn = UiStyle.makePill(activity, "◀ Back to Deck", false, UiStyle.ACCENT_GREEN);
         backBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, activity);
             closePanel();
@@ -204,7 +204,7 @@ class MainNavigationController {
 
         TextView brand = new TextView(activity);
         brand.setText("KOKERQUALIZER");
-        brand.setTextColor(0xFF39FF14);
+        brand.setTextColor(UiStyle.ACCENT_GREEN);
         brand.setTextSize(19f);
         brand.setTypeface(null, android.graphics.Typeface.BOLD);
         brand.setLetterSpacing(0.1f);

@@ -854,7 +854,9 @@ public class EqEngine {
                 : smoothBassEnergy * 0.82f + rawBass * 0.18f;
 
         VisualizerListener l = vizListener;
-        if (l != null) l.onAudioData(smoothBars, waveBuf, smoothVuL, smoothVuR, smoothVuL > 0.95f || smoothVuR > 0.95f, smoothBassEnergy);
+        // Clipping is measured from the waveform capture; the FFT callback must not
+        // report a second, unrelated "clip" signal based on VU level.
+        if (l != null) l.onAudioData(smoothBars, waveBuf, smoothVuL, smoothVuR, false, smoothBassEnergy);
     }
 
     public synchronized void stopVisualizer() {

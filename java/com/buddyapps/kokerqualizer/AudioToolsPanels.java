@@ -32,7 +32,7 @@ class AudioToolsPanels {
 
     static View buildSoundTestPanel(Context ctx, DrawerPanels.Host host) {
         EqStore.EqPreset active = EqStore.get(ctx).getActivePreset();
-        int accent = active != null ? active.accentColor : 0xFF39FF14;
+        int accent = active != null ? active.accentColor : UiStyle.ACCENT_GREEN;
         SoundTestEngine ste = host.getSoundTestEngine();
 
         LinearLayout wrap = new LinearLayout(ctx);

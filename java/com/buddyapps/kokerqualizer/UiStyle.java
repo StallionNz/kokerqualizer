@@ -20,6 +20,7 @@ public class UiStyle {
     public static final int TEXT_PRIMARY = 0xFFF1F5F9;
     public static final int TEXT_SECONDARY = 0xFF94A3B8;
     public static final int TEXT_MUTED = 0xFF64748B;
+    public static final int ACCENT_GREEN = 0xFF39FF14;
 
     public static int dp(Context c, float v) {
         return Math.round(v * c.getResources().getDisplayMetrics().density);
