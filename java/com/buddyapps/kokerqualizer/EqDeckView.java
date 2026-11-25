@@ -88,6 +88,9 @@ public class EqDeckView extends View {
     private final Path curvePath = new Path();
     private final Path fillPath = new Path();
     private final RectF rectF = new RectF();
+    private static final float[] DB_MARKS = {18f, 9f, 0f, -9f, -18f};
+    private final float[] curveXs = new float[15];
+    private final float[] curveYs = new float[15];
     private int cachedCurveH = -1;
     private int cachedCurveCol = 0;
 
@@ -243,10 +246,9 @@ public class EqDeckView extends View {
         labelPaint.setTextSize(UiStyle.dpf(getContext(), bandCount == 15 ? 8.2f : 10.2f));
         valPaint.setTextSize(UiStyle.dpf(getContext(), bandCount == 15 ? 8.0f : 9.4f));
 
-        float[] marks = new float[]{18f, 9f, 0f, -9f, -18f};
         valPaint.setTextAlign(Paint.Align.RIGHT);
         valPaint.setColor(UiStyle.TEXT_MUTED);
-        for (float m : marks) {
+        for (float m : DB_MARKS) {
             float y = dbToY(m);
             canvas.drawLine(lx, y, rx, y, m == 0f ? zeroPaint : gridPaint);
             String txt = (m > 0 ? "+" : "") + (int) m;
@@ -326,22 +328,20 @@ public class EqDeckView extends View {
 
     private void drawCurve(Canvas canvas, float t, float b, int col) {
         float zeroY = dbToY(0f);
-        float[] xs = new float[bandCount];
-        float[] ys = new float[bandCount];
         for (int i = 0; i < bandCount; i++) {
-            xs[i] = bandX(i);
-            ys[i] = dbToY(gains[i]);
+            curveXs[i] = bandX(i);
+            curveYs[i] = dbToY(gains[i]);
         }
 
-        for (int i = 0; i < bandCount; i++) canvas.drawLine(xs[i], t, xs[i], b, gridPaint);
+        for (int i = 0; i < bandCount; i++) canvas.drawLine(curveXs[i], t, curveXs[i], b, gridPaint);
 
         curvePath.reset();
-        curvePath.moveTo(xs[0], ys[0]);
+        curvePath.moveTo(curveXs[0], curveYs[0]);
         for (int i = 0; i < bandCount - 1; i++) {
-            float x0 = xs[Math.max(0, i - 1)], y0 = ys[Math.max(0, i - 1)];
-            float x1 = xs[i], y1 = ys[i];
-            float x2 = xs[i + 1], y2 = ys[i + 1];
-            float x3 = xs[Math.min(bandCount - 1, i + 2)], y3 = ys[Math.min(bandCount - 1, i + 2)];
+            float x0 = curveXs[Math.max(0, i - 1)], y0 = curveYs[Math.max(0, i - 1)];
+            float x1 = curveXs[i], y1 = curveYs[i];
+            float x2 = curveXs[i + 1], y2 = curveYs[i + 1];
+            float x3 = curveXs[Math.min(bandCount - 1, i + 2)], y3 = curveYs[Math.min(bandCount - 1, i + 2)];
             float cp1x = x1 + (x2 - x0) / 6f;
             float cp1y = EqStore.clamp(y1 + (y2 - y0) / 6f, t, b);
             float cp2x = x2 - (x3 - x1) / 6f;
@@ -350,8 +350,8 @@ public class EqDeckView extends View {
         }
 
         fillPath.set(curvePath);
-        fillPath.lineTo(xs[bandCount - 1], zeroY);
-        fillPath.lineTo(xs[0], zeroY);
+        fillPath.lineTo(curveXs[bandCount - 1], zeroY);
+        fillPath.lineTo(curveXs[0], zeroY);
         fillPath.close();
         if (cachedCurveH != getHeight() || cachedCurveCol != col) {
             cachedCurveH = getHeight();
@@ -373,16 +373,16 @@ public class EqDeckView extends View {
         for (int i = 0; i < bandCount; i++) {
             boolean active = (i == draggingBand);
             glowPaint.setColor(EqStore.withAlpha(col, active ? 130 : 60));
-            canvas.drawCircle(xs[i], ys[i], nodeR * (active ? 2.1f : 1.55f), glowPaint);
+            canvas.drawCircle(curveXs[i], curveYs[i], nodeR * (active ? 2.1f : 1.55f), glowPaint);
 
             thumbPaint.setColor(active ? 0xFFFFFFFF : 0xFF0A0D14);
-            canvas.drawCircle(xs[i], ys[i], nodeR, thumbPaint);
+            canvas.drawCircle(curveXs[i], curveYs[i], nodeR, thumbPaint);
             thumbBorderPaint.setColor(col);
-            canvas.drawCircle(xs[i], ys[i], nodeR, thumbBorderPaint);
+            canvas.drawCircle(curveXs[i], curveYs[i], nodeR, thumbBorderPaint);
 
             if (draggingBand < 0) {
                 valPaint.setColor(Math.abs(gains[i]) > 0.05f ? UiStyle.TEXT_PRIMARY : UiStyle.TEXT_MUTED);
-                canvas.drawText(formatCompactDb(gains[i]), xs[i], UiStyle.dpf(getContext(), 17f), valPaint);
+                canvas.drawText(formatCompactDb(gains[i]), curveXs[i], UiStyle.dpf(getContext(), 17f), valPaint);
             }
         }
     }

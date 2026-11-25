@@ -105,7 +105,10 @@ public class YouTubePlaylistSync {
             JSONObject meta = root.optJSONObject("metadata");
             if (meta != null) {
                 JSONObject pmr = meta.optJSONObject("playlistMetadataRenderer");
-                if (pmr != null) res.title = pmr.optString("title", null);
+                if (pmr != null) {
+                    String t = pmr.optString("title", "");
+                    if (!t.isEmpty() && !"null".equals(t)) res.title = t;
+                }
             }
 
             Set<String> seen = new LinkedHashSet<>();

@@ -41,18 +41,16 @@ public class SoundTestEngine {
     public boolean isPlaying() { return playing; }
 
     public synchronized void start() {
-        if (playing) return;
+        if (playing || (thread != null && thread.isAlive())) return;
         playing = true;
         thread = new Thread(this::runLoop, "KokerSoundTest");
         thread.start();
     }
 
     public synchronized void stop() {
+        // Never join here: callers include the UI thread and the sleep-timer shutdown.
+        // The audio loop exits after its current buffer and clears the thread reference.
         playing = false;
-        if (thread != null) {
-            try { thread.join(350); } catch (InterruptedException ignored) {}
-            thread = null;
-        }
     }
 
     private void runLoop() {
@@ -141,6 +139,14 @@ public class SoundTestEngine {
                     cb.onCurrentFreq(freq);
                 }
             }
+            if (track != null) {
+                // Clickless 6-chunk fade-out instead of an abrupt AudioTrack.stop().
+                for (int fade = 1; fade <= 6; fade++) {
+                    float g = 1f - (fade / 6f);
+                    for (int i = 0; i < pcm.length; i++) pcm[i] = (short) (pcm[i] * g);
+                    try { track.write(pcm, 0, pcm.length); } catch (Throwable ignored) {}
+                }
+            }
         } catch (Throwable ignored) {
         } finally {
             if (track != null) {
@@ -148,6 +154,9 @@ public class SoundTestEngine {
                 try { track.release(); } catch (Throwable ignored) {}
             }
             playing = false;
+            synchronized (SoundTestEngine.this) {
+                if (Thread.currentThread() == thread) thread = null;
+            }
         }
     }
 }

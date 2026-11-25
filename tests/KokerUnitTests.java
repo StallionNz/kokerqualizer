@@ -5,13 +5,14 @@ import java.util.List;
 /**
  * Plain-Java CLI unit test harness for Kokerqualizer core DSP/store/catalog logic.
  * Run via:
- *   mkdir -p /tmp/koker_test && javac --release 8 -classpath ~/android-sdk/android-36/android.jar \
+ *   mkdir -p /tmp/koker_test && javac --release 8 -classpath "$HOME/android-sdk/android-36/android.jar" \
  *     -d /tmp/koker_test java/com/buddyapps/kokerqualizer/EqStore.java \
  *     java/com/buddyapps/kokerqualizer/AutoEqCatalog.java \
  *     java/com/buddyapps/kokerqualizer/YouTubeStore.java \
  *     java/com/buddyapps/kokerqualizer/YouTubePlaylistSync.java \
- *     tests/Base64Shim.java tests/KokerUnitTests.java && \
- *     java -cp /tmp/koker_test:~/android-sdk/android-36/android.jar com.buddyapps.kokerqualizer.KokerUnitTests
+ *     java/com/buddyapps/kokerqualizer/YouTubePlayerView.java \
+ *     tests/android/util/Base64.java tests/KokerUnitTests.java && \
+ *     java -cp "/tmp/koker_test:$HOME/android-sdk/android-36/android.jar" com.buddyapps.kokerqualizer.KokerUnitTests
  */
 public class KokerUnitTests {
     private static int passed = 0;
@@ -105,6 +106,21 @@ public class KokerUnitTests {
         check("extract raw playlist ID", "PLabcdefghij1234".equals(
                 YouTubePlaylistSync.extractPlaylistId("PLabcdefghij1234")));
         check("reject garbage playlist ID", YouTubePlaylistSync.extractPlaylistId("hello world") == null);
+
+        // 8. Video-only watch URL keeps the app playlist id out of the player page
+        String withList = YouTubePlayerView.watchUrl("dQw4w9WgXcQ", "PLabcdefghij1234", false);
+        check("watch url keeps list", "https://m.youtube.com/watch?v=dQw4w9WgXcQ&list=PLabcdefghij1234".equals(withList));
+        String videoOnly = YouTubePlayerView.watchUrl("dQw4w9WgXcQ", "PLabcdefghij1234", true);
+        check("watch url video-only omits list", "https://m.youtube.com/watch?v=dQw4w9WgXcQ".equals(videoOnly));
+        check("watch url strips junk", "https://m.youtube.com/watch?v=abc_DEF-1".equals(
+                YouTubePlayerView.watchUrl("abc_DEF-1 !@#", "PL x'y", true)));
+        check("watch url keeps sanitized list", "https://m.youtube.com/watch?v=abc&list=PLxy".equals(
+                YouTubePlayerView.watchUrl("abc", "PL x'y", false)));
+        check("watch url empty video is playlist page",
+                "https://m.youtube.com/playlist?list=PLabcdefghij1234".equals(
+                        YouTubePlayerView.watchUrl("", "PLabcdefghij1234", false)));
+        check("watch url video-only empty video is blank",
+                "".equals(YouTubePlayerView.watchUrl(null, "PLabcdefghij1234", true)));
 
         System.out.println("KokerUnitTests: " + passed + " passed, " + failed + " failed.");
         if (failed > 0) System.exit(1);

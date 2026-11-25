@@ -19,6 +19,8 @@ public class YouTubePlayerView extends FrameLayout {
     public interface Listener {
         void onPlaybackStateChanged(boolean playing);
         void onTrackEnded();
+        /** Called on the WebView bridge thread when a watch page reaches the end. Return the next video id. */
+        String nextTrackIdForAutoplay();
         void onFallbackToFullWeb(String reason);
         void onWebUrlVisited(String url);
         void onTrackUnavailable(int errorCode);
@@ -45,19 +47,22 @@ public class YouTubePlayerView extends FrameLayout {
 
     private final WebView webView;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private Listener listener;
-    private boolean playerReady = false;
-    private boolean isPlaying = false;
-    private boolean fullWebMode = false;
-    private boolean usingWebFallback = false;
-    private String currentVideoId = null;
-    private String currentPlaylistId = null;
+    private volatile Listener listener;
+    private volatile boolean playerReady = false;
+    private volatile boolean isPlaying = false;
+    private volatile boolean fullWebMode = false;
+    private volatile boolean usingWebFallback = false;
+    private volatile String currentVideoId = null;
+    private volatile String currentPlaylistId = null;
     private String initialIframeVideoId = null;
     private String pendingVideoId = null;
     private boolean pendingAutoplay = true;
-    private boolean wantAutoplay = true;
-    private float playbackSpeed = 1.0f; // #34
-    private boolean iframeLoaded = false;
+    private volatile boolean wantAutoplay = true;
+    private volatile float playbackSpeed = 1.0f; // #34
+    private volatile boolean iframeLoaded = false;
+    /** Watch page shows the current video only; playlist id is kept for app Next/Prev. */
+    private volatile boolean videoOnly = false;
+    private int revealGen = 0;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     public YouTubePlayerView(Context context) {
@@ -107,13 +112,22 @@ public class YouTubePlayerView extends FrameLayout {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 if (request == null || request.getUrl() == null) return true;
-                String scheme = request.getUrl().getScheme();
-                String host = request.getUrl().getHost();
-                if (!"https".equalsIgnoreCase(scheme)) return true; // Block file://, http://, javascript:, intent://
-                if (isTrustedYouTubeHost(host)) return false;
+                android.net.Uri uri = request.getUrl();
+                String scheme = uri.getScheme();
+                if (scheme == null) return true;
+                String lower = scheme.toLowerCase(java.util.Locale.US);
+                // Only dangerous schemes are blocked; http/mailto/tel/market/intent links
+                // are handed to the apps that can actually open them.
+                if ("javascript".equals(lower) || "file".equals(lower)
+                        || "data".equals(lower) || "content".equals(lower)) return true;
+                if ("https".equals(lower) && isTrustedYouTubeHost(uri.getHost())) return false;
                 try {
-                    android.content.Intent ext = new android.content.Intent(android.content.Intent.ACTION_VIEW, request.getUrl());
+                    android.content.Intent ext = "intent".equals(lower)
+                            ? android.content.Intent.parseUri(uri.toString(), android.content.Intent.URI_INTENT_SCHEME)
+                            : new android.content.Intent(android.content.Intent.ACTION_VIEW, uri);
+                    if (ext == null) return true;
                     ext.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                    if ("intent".equals(lower)) ext.addCategory(android.content.Intent.CATEGORY_BROWSABLE);
                     getContext().startActivity(ext);
                 } catch (Throwable ignored) {}
                 return true;
@@ -130,6 +144,8 @@ public class YouTubePlayerView extends FrameLayout {
                     }
                 }
                 if ((fullWebMode || usingWebFallback) && url != null && url.contains("youtube.com/watch")) {
+                    // Drop the previous watch page so the system Back key cannot start the last song.
+                    view.clearHistory();
                     // Bind HTML5 <video> events & defeat m.youtube.com's auto-mute / persisted muted localStorage!
                     view.evaluateJavascript(
                             "(function(){"
@@ -178,8 +194,9 @@ public class YouTubePlayerView extends FrameLayout {
                                     + "    v.addEventListener('loadedmetadata',function(){ if(Date.now()<(window.__kokerUnmuteUntil||0)) forceUnmute(v); });"
                                     + "    v.addEventListener('canplay',function(){ if(Date.now()<(window.__kokerUnmuteUntil||0)) forceUnmute(v); });"
                                     + "    v.addEventListener('volumechange',function(){ if(Date.now()<(window.__kokerUnmuteUntil||0) && (v.muted || v.volume<0.95)) forceUnmute(v); });"
+                                    + "    v.addEventListener('playing',function(){ window.__kokerSawPlay=true; });"
                                     + "    v.addEventListener('pause',function(){ if(!v.ended && window.KokerYT)KokerYT.onState(2); });"
-                                    + "    v.addEventListener('ended',function(){ if(window.KokerYT)KokerYT.onState(0); });"
+                                    + "    v.addEventListener('ended',function(){ kokerGoNext(); });"
                                     + "  }"
                                     + "  forceUnmute(v);"
                                     + "  try{v.playbackRate=" + playbackSpeed + ";}catch(e){}"
@@ -192,8 +209,64 @@ public class YouTubePlayerView extends FrameLayout {
                                     + "    if(++uTicks>=12 || Date.now()>(window.__kokerUnmuteUntil||0)) clearInterval(window.__kokerUnmuteInt);"
                                     + "  },350);"
                                     + "}"
+                                    + "function kokerIsAd(){"
+                                    + "  var mp=document.getElementById('movie_player');"
+                                    + "  if(mp&&mp.classList&&mp.classList.contains('ad-showing'))return true;"
+                                    + "  if(document.querySelector('.ad-showing,.ytp-ad-player-overlay,ytm-ad-player-overlay-renderer'))return true;"
+                                    + "  return false;"
+                                    + "}"
+                                    + "function kokerGoNext(){"
+                                    + "  if(window.__kokerEndLock||!window.__kokerSawPlay)return;"
+                                    + "  if(kokerIsAd())return;"
+                                    + "  window.__kokerEndLock=true;"
+                                    + "  window.__kokerSawPlay=false;"
+                                    + "  var id='';"
+                                    + "  try{ id=String(window.KokerYT.nextTrackId()||''); }catch(e){}"
+                                    + "  if(!id){ setTimeout(function(){window.__kokerEndLock=false;},2000); return; }"
+                                    + "  window.__kokerArmAt=Date.now()+4000;"
+                                    + "  var played=false;"
+                                    + "  function tryApi(api){"
+                                    + "    if(!api||played||typeof api.loadVideoById!=='function')return;"
+                                    + "    try{ api.loadVideoById(id); if(api.unMute)api.unMute(); if(api.setVolume)api.setVolume(100); if(api.playVideo)api.playVideo(); played=true; }catch(e){}"
+                                    + "  }"
+                                    + "  tryApi(document.getElementById('movie_player'));"
+                                    + "  if(!played){"
+                                    + "    var nodes=document.querySelectorAll('.html5-video-player,ytm-player');"
+                                    + "    for(var i=0;i<nodes.length&&!played;i++){"
+                                    + "      var n=nodes[i];"
+                                    + "      tryApi(n);"
+                                    + "      try{ if(n.getPlayer) tryApi(n.getPlayer()); }catch(e){}"
+                                    + "      try{ if(n.player_) tryApi(n.player_); }catch(e){}"
+                                    + "    }"
+                                    + "  }"
+                                    + "  function goPage(){ try{ if(window.KokerYT&&KokerYT.openCurrentWatch)KokerYT.openCurrentWatch(); }catch(e){} }"
+                                    + "  if(!played) goPage();"
+                                    + "  else {"
+                                    + "    var nv=document.querySelector('video'); if(nv){ try{nv.muted=false;nv.play();}catch(e){} }"
+                                    + "    setTimeout(function(){"
+                                    + "      var v=document.querySelector('video');"
+                                    + "      var still=v&&(v.ended||(v.duration>8&&v.currentTime>5&&(v.duration-v.currentTime)<0.4));"
+                                    + "      if(still)goPage();"
+                                    + "    },1600);"
+                                    + "  }"
+                                    + "  setTimeout(function(){window.__kokerEndLock=false;},2500);"
+                                    + "}"
+                                    + "if(!window.__kokerEndWatch){"
+                                    + "  window.__kokerEndWatch=setInterval(function(){"
+                                    + "    var v=document.querySelector('video');"
+                                    + "    if(v&&!v.__kokerBound)hook();"
+                                    + "    if(!v||!window.__kokerSawPlay)return;"
+                                    + "    if(Date.now()<(window.__kokerArmAt||0))return;"
+                                    + "    if(kokerIsAd())return;"
+                                    + "    var atEnd=!!v.ended;"
+                                    + "    if(!atEnd&&!v.paused&&v.duration>8&&v.currentTime>5&&(v.duration-v.currentTime)<0.4)atEnd=true;"
+                                    + "    try{ var mp=document.getElementById('movie_player'); if(mp&&mp.getPlayerState&&mp.getPlayerState()===0&&v.currentTime>5)atEnd=true; }catch(e){}"
+                                    + "    if(atEnd)kokerGoNext();"
+                                    + "  },800);"
+                                    + "}"
                                     + "hook();"
                                     + "})();", null);
+                    scheduleReveal();
                 }
             }
         });
@@ -243,6 +316,64 @@ public class YouTubePlayerView extends FrameLayout {
         try { CookieManager.getInstance().flush(); } catch (Throwable ignored) {}
     }
 
+    public boolean isVideoOnly() { return videoOnly; }
+
+    /**
+     * Video pill. Passing true again only re-scrolls to the player; it does not collapse it.
+     * The stored playlist id is kept so app Next/Prev still advance, but the watch URL omits {@code list}.
+     */
+    public void setVideoOnly(boolean only) {
+        if (this.videoOnly == only) {
+            if (only) revealVideo();
+            return;
+        }
+        this.videoOnly = only;
+        if (only) {
+            // Switching from the iframe card to the watch page needs a page load: the
+            // iframe API cannot hide YouTube's page chrome. Previously this only reloaded
+            // when full-web/fallback was already active, so the Video pill did nothing
+            // on a fresh install.
+            if (currentVideoId != null && !currentVideoId.isEmpty()) {
+                String url = watchUrl(currentVideoId, currentPlaylistId, true);
+                if (!url.isEmpty()) {
+                    wantAutoplay = isPlaying;
+                    if (!fullWebMode) usingWebFallback = true;
+                    webView.loadUrl(url);
+                }
+                revealVideo();
+            }
+            return;
+        }
+        // Leaving video-only mode: return to the iframe card unless Full Web Mode owns the page.
+        if (currentVideoId != null && !currentVideoId.isEmpty()) {
+            if (!fullWebMode && usingWebFallback) {
+                usingWebFallback = false;
+                loadTrack(currentVideoId, currentPlaylistId, isPlaying);
+            } else if (fullWebMode) {
+                String url = watchUrl(currentVideoId, currentPlaylistId, false);
+                if (!url.isEmpty()) webView.loadUrl(url);
+            }
+        }
+    }
+
+    /** Scroll the WebView to the playing video. Safe to call before the page has painted. */
+    public void revealVideo() {
+        scheduleReveal();
+    }
+
+    /** Mobile watch URL. When {@code videoOnly}, the playlist query is omitted so YouTube does not render its list. */
+    public static String watchUrl(String videoId, String playlistId, boolean videoOnly) {
+        String safeVid = sanitize(videoId);
+        String safePl = playlistId == null ? "" : sanitize(playlistId);
+        if (safeVid.isEmpty()) {
+            if (!videoOnly && !safePl.isEmpty()) return "https://m.youtube.com/playlist?list=" + safePl;
+            return "";
+        }
+        String url = "https://m.youtube.com/watch?v=" + safeVid;
+        if (!videoOnly && !safePl.isEmpty()) url += "&list=" + safePl;
+        return url;
+    }
+
     public void setFullWebMode(boolean full) {
         if (this.fullWebMode == full) return;
         this.fullWebMode = full;
@@ -252,15 +383,15 @@ public class YouTubePlayerView extends FrameLayout {
         initialIframeVideoId = null;
         if (currentVideoId != null) {
             loadTrack(currentVideoId, currentPlaylistId, isPlaying);
-        } else if (full && currentPlaylistId != null) {
+        } else if (full && currentPlaylistId != null && !videoOnly) {
             webView.loadUrl("https://m.youtube.com/playlist?list=" + sanitize(currentPlaylistId));
         }
     }
 
     public void loadTrack(String videoId, String playlistId, boolean autoplay) {
-        usingWebFallback = false;
         if (videoId == null || videoId.isEmpty()) {
-            if (playlistId != null && !playlistId.isEmpty() && fullWebMode) {
+            usingWebFallback = false;
+            if (playlistId != null && !playlistId.isEmpty() && fullWebMode && !videoOnly) {
                 currentPlaylistId = sanitize(playlistId);
                 webView.loadUrl("https://m.youtube.com/playlist?list=" + currentPlaylistId);
             }
@@ -272,15 +403,17 @@ public class YouTubePlayerView extends FrameLayout {
         currentPlaylistId = safePl.isEmpty() ? null : safePl;
         wantAutoplay = autoplay;
 
-        if (fullWebMode) {
-            String url = "https://m.youtube.com/watch?v=" + safeVid
-                    + (!safePl.isEmpty() ? ("&list=" + safePl) : "");
+        boolean useWatchPage = fullWebMode || videoOnly;
+        if (useWatchPage) {
+            if (!fullWebMode) usingWebFallback = true;
+            String url = watchUrl(safeVid, currentPlaylistId, videoOnly);
             isPlaying = autoplay;
             webView.loadUrl(url);
             if (listener != null) listener.onPlaybackStateChanged(isPlaying);
             return;
         }
 
+        usingWebFallback = false;
         if (iframeLoaded && playerReady) {
             String js = autoplay
                     ? ("if(window.kokerLoad) kokerLoad('" + sanitize(videoId) + "', true);")
@@ -380,6 +513,51 @@ public class YouTubePlayerView extends FrameLayout {
         webView.loadDataWithBaseURL("https://www.youtube.com", html, "text/html", "UTF-8", null);
     }
 
+    private void scheduleReveal() {
+        final int gen = ++revealGen;
+        int[] delays = {0, 700, 1600};
+        for (int delay : delays) {
+            if (delay == 0) {
+                revealOnce();
+            } else {
+                mainHandler.postDelayed(() -> { if (gen == revealGen) revealOnce(); }, delay);
+            }
+        }
+    }
+
+    private void revealOnce() {
+        if (webView == null) return;
+        try {
+            // One absolute jump to the picture. Adding scroll offsets on a timer shoved the
+            // video off the top and left the black page background.
+            webView.evaluateJavascript(revealJs(videoOnly), null);
+        } catch (Throwable ignored) {}
+    }
+
+    private static String revealJs(boolean videoOnly) {
+        // Video-only hides the playlist block only. It must not hide the player or resize
+        // the video element — that paints a black rectangle.
+        String hidePlaylist = videoOnly
+                ? "  var css=document.getElementById('koker-video-only');"
+                    + "  if(!css){css=document.createElement('style');css.id='koker-video-only';"
+                    + "(document.head||document.documentElement).appendChild(css);}"
+                    + "  css.textContent='"
+                    + "ytm-playlist-panel-renderer,ytd-playlist-panel-renderer,"
+                    + "ytm-engagement-panel,ytd-engagement-panel-section-list-renderer,"
+                    + "ytm-comments-entry-point-header-renderer,ytd-comments,#comments"
+                    + "{display:none!important;}';"
+                : "  var old=document.getElementById('koker-video-only'); if(old) old.remove();";
+        return "(function(){"
+                + "function pin(){"
+                + "  var v=document.querySelector('#movie_player video, .html5-video-player video, ytm-player video, video');"
+                + hidePlaylist
+                + "  if(!v)return;"
+                + "  try{v.scrollIntoView({block:'start',inline:'nearest'});}catch(e){try{v.scrollIntoView(true);}catch(e2){}}"
+                + "}"
+                + "pin();"
+                + "})();";
+    }
+
     private static String sanitize(String id) {
         return id == null ? "" : id.replaceAll("[^A-Za-z0-9_-]", "");
     }
@@ -410,6 +588,44 @@ public class YouTubePlayerView extends FrameLayout {
         }
 
         @JavascriptInterface
+        public String nextTrackId() {
+            Listener l = listener;
+            if (l == null) return "";
+            String id = l.nextTrackIdForAutoplay();
+            if (id == null || id.isEmpty()) return "";
+            final String safeId = sanitize(id);
+            if (safeId.isEmpty()) return "";
+            // This runs on the WebView bridge thread; the player fields are owned by the
+            // main thread (and read by the UI), so publish them there.
+            mainHandler.post(() -> {
+                currentVideoId = safeId;
+                wantAutoplay = true;
+                isPlaying = true;
+            });
+            return safeId;
+        }
+
+        /** Same-page player API missed. Load the watch page the way Next does. */
+        @JavascriptInterface
+        public void openCurrentWatch() {
+            mainHandler.post(() -> {
+                if (webView == null || currentVideoId == null || currentVideoId.isEmpty()) return;
+                if (!(fullWebMode || usingWebFallback || videoOnly)) {
+                    loadTrack(currentVideoId, currentPlaylistId, true);
+                    return;
+                }
+                if (!fullWebMode) usingWebFallback = true;
+                String url = watchUrl(currentVideoId, currentPlaylistId, videoOnly);
+                if (url.isEmpty()) return;
+                if (!url.contains("autoplay=")) url += "&autoplay=1";
+                wantAutoplay = true;
+                isPlaying = true;
+                webView.loadUrl(url);
+                if (listener != null) listener.onPlaybackStateChanged(true);
+            });
+        }
+
+        @JavascriptInterface
         public void onState(int state) {
             mainHandler.post(() -> {
                 if (state == 1) {
@@ -436,8 +652,8 @@ public class YouTubePlayerView extends FrameLayout {
                     isPlaying = true;
                     iframeLoaded = false;
                     playerReady = false;
-                    String url = "https://m.youtube.com/watch?v=" + currentVideoId
-                            + (currentPlaylistId != null && !currentPlaylistId.isEmpty() ? ("&list=" + currentPlaylistId) : "");
+                    String url = watchUrl(currentVideoId, currentPlaylistId, videoOnly);
+                    if (url.isEmpty()) return;
                     webView.loadUrl(url);
                     if (listener != null) {
                         listener.onPlaybackStateChanged(true);

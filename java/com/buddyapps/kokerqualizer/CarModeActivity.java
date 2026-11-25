@@ -62,11 +62,18 @@ public class CarModeActivity extends Activity {
     private final BroadcastReceiver stateReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            if (!userDragging) {
-                buildUi();
+            // Volume/BT broadcasts can arrive in bursts; rebuild at most once per burst.
+            if (!userDragging && !stateBuildPending) {
+                stateBuildPending = true;
+                uiHandler.postDelayed(stateBuildTask, 180);
             }
         }
     };
+    private final Runnable stateBuildTask = () -> {
+        stateBuildPending = false;
+        if (!userDragging && !isFinishing() && !isDestroyed()) buildUi();
+    };
+    private boolean stateBuildPending = false;
 
     private final BroadcastReceiver shutdownReceiver = new BroadcastReceiver() {
         @Override
@@ -149,6 +156,8 @@ public class CarModeActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        uiHandler.removeCallbacksAndMessages(null);
+        stateBuildPending = false;
         userDragging = false;
         try {
             WindowManager.LayoutParams lp = getWindow().getAttributes();
@@ -156,7 +165,6 @@ public class CarModeActivity extends Activity {
             getWindow().setAttributes(lp);
         } catch (Throwable ignored) {}
         if (carExtras != null) carExtras.stopGpsSpeed();
-        uiHandler.removeCallbacksAndMessages(null);
         try { unregisterReceiver(stateReceiver); } catch (Throwable ignored) {}
         engine.setVisualizerListener(null);
     }

@@ -34,6 +34,7 @@ public class KokerMiniWidgetProvider extends AppWidgetProvider {
     public void onReceive(Context context, Intent intent) {
         super.onReceive(context, intent);
         if (intent != null && ACTION_MINI_TOGGLE.equals(intent.getAction())) {
+            if (!WidgetActionAuth.isAuthorized(context, intent)) return;
             EqStore store = EqStore.get(context);
             store.getSettings().eqEnabled = !store.getSettings().eqEnabled;
             store.save();
@@ -57,6 +58,7 @@ public class KokerMiniWidgetProvider extends AppWidgetProvider {
 
         Intent i = new Intent(ctx, KokerMiniWidgetProvider.class);
         i.setAction(ACTION_MINI_TOGGLE);
+        i.putExtra(WidgetActionAuth.EXTRA, WidgetActionAuth.token(ctx));
         PendingIntent pi = PendingIntent.getBroadcast(ctx, 21, i,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         rv.setOnClickPendingIntent(R.id.mini_root, pi);

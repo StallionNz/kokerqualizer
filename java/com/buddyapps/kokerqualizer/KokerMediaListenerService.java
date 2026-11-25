@@ -26,7 +26,14 @@ public class KokerMediaListenerService extends NotificationListenerService {
             String flat = Settings.Secure.getString(ctx.getContentResolver(), "enabled_notification_listeners");
             if (flat == null) return false;
             ComponentName cn = new ComponentName(ctx, KokerMediaListenerService.class);
-            return flat.contains(cn.flattenToString()) || flat.contains(ctx.getPackageName());
+            String[] entries = flat.split(":");
+            for (String entry : entries) {
+                if (cn.flattenToString().equals(entry)) return true;
+                int slash = entry.indexOf('/');
+                String pkg = slash >= 0 ? entry.substring(0, slash) : entry;
+                if (ctx.getPackageName().equals(pkg)) return true;
+            }
+            return false;
         } catch (Throwable t) {
             return false;
         }

@@ -19,8 +19,9 @@ public class SleepTimerManager {
     private final Context appCtx;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
-    private long endTimeMs = 0L;
-    private boolean stopAfterCurrentTrack = false;
+    // Read from the WebView bridge thread as well as the main thread.
+    private volatile long endTimeMs = 0L;
+    private volatile boolean stopAfterCurrentTrack = false;
     private volatile Listener listener;
 
     private final Runnable tick = new Runnable() {
@@ -99,15 +100,18 @@ public class SleepTimerManager {
     }
 
     /**
-     * Called when an in-app track finishes. Returns true if Sleep Timer handled shutdown.
+     * Called when an in-app track finishes (possibly from the WebView bridge thread).
+     * Returns true if Sleep Timer handled shutdown. All teardown work is moved to the
+     * main thread because it touches services, notifications and Activity UI.
      */
     public boolean onTrackFinished() {
         if (!stopAfterCurrentTrack) return false;
         stopAfterCurrentTrack = false;
         endTimeMs = 0L;
+        handler.removeCallbacks(tick);
         EqEngine.get(appCtx).setSleepFadeDb(0f);
         notifyListener();
-        EqService.shutdownAppAndMusic(appCtx);
+        handler.post(() -> EqService.shutdownAppAndMusic(appCtx));
         return true;
     }
 

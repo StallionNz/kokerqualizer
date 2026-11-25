@@ -37,6 +37,7 @@ public class KokerWidgetProvider extends AppWidgetProvider {
         super.onReceive(context, intent);
         if (intent == null || intent.getAction() == null) return;
         String a = intent.getAction();
+        if (!WidgetActionAuth.isAuthorized(context, intent)) return;
         EqStore store = EqStore.get(context);
         if (ACTION_TOGGLE.equals(a)) {
             store.getSettings().eqEnabled = !store.getSettings().eqEnabled;
@@ -92,6 +93,7 @@ public class KokerWidgetProvider extends AppWidgetProvider {
     private static PendingIntent broadcastPi(Context ctx, String action, int req) {
         Intent i = new Intent(ctx, KokerWidgetProvider.class);
         i.setAction(action);
+        i.putExtra(WidgetActionAuth.EXTRA, WidgetActionAuth.token(ctx));
         return PendingIntent.getBroadcast(ctx, req, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 }

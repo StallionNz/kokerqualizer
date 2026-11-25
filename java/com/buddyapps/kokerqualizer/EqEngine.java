@@ -45,7 +45,8 @@ public class EqEngine {
     private boolean mbcSupported = false;
     private boolean abFlatCompare = false;
     private int compareMode = 0; // #16: 0=Active(A), 1=Flat, 2=Slot B
-    private int soloBandIndex = -1; // #19: -1=off, 0..14=solo audition band
+    private int soloBandIndex = -1;
+    private int soloSpan = 1; // #19: -1=off, 0..14=solo audition band
     private float sleepFadeDb = 0f; // #32: sleep timer smooth fade-out (-32..0 dB)
     private float rampGainOffsetDb = 0f; // #7: smooth gain ramp on switch
     private final Handler rampHandler = new Handler(Looper.getMainLooper());
@@ -64,7 +65,7 @@ public class EqEngine {
     private volatile int clipCount = 0;         // #10
     private long lastClipIncrementMs = 0L;
 
-    private VisualizerListener vizListener;
+    private volatile VisualizerListener vizListener;
     private StatusListener statusListener;
 
     private final float[] smoothBars = new float[24];
@@ -121,7 +122,14 @@ public class EqEngine {
 
     public synchronized int getCompareMode() { return compareMode; }
     public synchronized boolean isAbFlatCompare() { return abFlatCompare || compareMode == 1; }
-    public synchronized void setSoloBandIndex(int idx) { this.soloBandIndex = idx; applyCurrent(); }
+    public synchronized void setSoloBandIndex(int idx) { setSoloBandIndex(idx, 1); }
+
+    /** Solo {@code span} DSP bands starting at {@code idx}. 5-band mode uses a span of 2. */
+    public synchronized void setSoloBandIndex(int idx, int span) {
+        this.soloBandIndex = idx;
+        this.soloSpan = Math.max(1, span);
+        applyCurrent();
+    }
     public synchronized int getSoloBandIndex() { return soloBandIndex; }
     public synchronized void setSleepFadeDb(float db) { this.sleepFadeDb = EqStore.clamp(db, -36f, 0f); }
     public float getLiveBassEnergy() { return smoothBassEnergy; }
@@ -444,6 +452,7 @@ public class EqEngine {
         if (p == null) return;
 
         int bc = currentDpBandCount;
+        EqStore.ensureBandArrays(p);
         float[] effective = (bc == 15) ? Arrays.copyOf(p.bands15, 15) : Arrays.copyOf(p.bands10, 10);
         float[] centers = (bc == 15)
                 ? EqStore.PRO15_CENTERS
@@ -494,8 +503,9 @@ public class EqEngine {
 
         // #19 Per-Band Solo Audition (isolates chosen band while cutting neighbors)
         if (soloBandIndex >= 0 && soloBandIndex < bc) {
+            int soloEnd = Math.min(bc, soloBandIndex + Math.max(1, soloSpan));
             for (int i = 0; i < bc; i++) {
-                if (i != soloBandIndex) effective[i] = -16.0f;
+                if (i < soloBandIndex || i >= soloEnd) effective[i] = -16.0f;
             }
         }
 

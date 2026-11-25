@@ -11,6 +11,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -99,6 +101,21 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
     private final Deque<EqStore.EqPreset> redoStack = new ArrayDeque<>();
     private EqStore.EqPreset dragStartSnapshot = null;
 
+    private final Handler stateRefreshHandler = new Handler(Looper.getMainLooper());
+    private final Runnable stateRefreshTask = () -> {
+        stateRefreshPending = false;
+        if (isFinishing() || isDestroyed()) return;
+        if (dragStartSnapshot != null) {
+            updateStatusBadge(engine.getStatusText(), engine.isEngineActive());
+            updateTelemetryStrip();
+        } else {
+            // Avoid tearing down interactive sub-panels during passive broadcasts
+            boolean rebuildSub = (navCtrl.getOpenSubPanel() == MainNavigationController.PANEL_HEALTH);
+            refreshAllUi(true, rebuildSub);
+        }
+    };
+    private boolean stateRefreshPending = false;
+
     private final BroadcastReceiver stateReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -106,10 +123,13 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
             if (dragStartSnapshot != null) {
                 updateStatusBadge(engine.getStatusText(), engine.isEngineActive());
                 updateTelemetryStrip();
-            } else {
-                // Avoid tearing down interactive sub-panels during passive broadcasts
-                boolean rebuildSub = (navCtrl.getOpenSubPanel() == MainNavigationController.PANEL_HEALTH);
-                refreshAllUi(true, rebuildSub);
+                return;
+            }
+            // EQ broadcasts fire on every volume tick / BT event; coalesce them so a
+            // burst cannot rebuild every chip and seekbar on the UI thread.
+            if (!stateRefreshPending) {
+                stateRefreshPending = true;
+                stateRefreshHandler.postDelayed(stateRefreshTask, 180);
             }
         }
     };
@@ -264,6 +284,8 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
     @Override
     protected void onPause() {
         super.onPause();
+        stateRefreshHandler.removeCallbacks(stateRefreshTask);
+        stateRefreshPending = false;
         YouTubePlayerView.flushCookiesNow();
         try { unregisterReceiver(stateReceiver); } catch (Throwable ignored) {}
         SleepTimerManager.get(this).setListener(null);
@@ -282,6 +304,8 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
 
     @Override
     protected void onDestroy() {
+        stateRefreshHandler.removeCallbacks(stateRefreshTask);
+        stateRefreshPending = false;
         YouTubePlayerView.flushCookiesNow();
         try { unregisterReceiver(shutdownReceiver); } catch (Throwable ignored) {}
         if (ytCtrl != null) ytCtrl.destroy();
@@ -299,9 +323,8 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
             navCtrl.closeDrawer();
         } else if (navCtrl.hasOpenPanel()) {
             closePanel();
-        } else if (ytCtrl != null && ytCtrl.canGoBackInWeb()) {
-            ytCtrl.goBackInWeb();
         } else {
+            // Don't webView.goBack(): each song is its own page, so Back was starting the previous song.
             YouTubePlayerView.flushCookiesNow();
             moveTaskToBack(true);
         }
@@ -1435,25 +1458,42 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
                 Toast.makeText(this, "Export failed: " + t.getMessage(), Toast.LENGTH_SHORT).show();
             }
         } else if (requestCode == REQ_IMPORT_JSON) {
-            try (InputStream is = getContentResolver().openInputStream(uri)) {
-                if (is != null) {
-                    BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8));
-                    StringBuilder sb = new StringBuilder();
-                    String line;
-                    while ((line = br.readLine()) != null) {
-                        sb.append(line).append('\n');
-                        if (sb.length() > 2 * 1024 * 1024) {
-                            throw new IllegalArgumentException("Backup file too large (>2 MB)");
+            final Uri importUri = uri;
+            new Thread(() -> {
+                boolean ok = false;
+                String message = "Import failed: invalid JSON";
+                // Reading up to 2 MB of SAF content on the main thread can trigger an ANR.
+                try (InputStream is = getContentResolver().openInputStream(importUri)) {
+                    if (is != null) {
+                        BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8));
+                        StringBuilder sb = new StringBuilder();
+                        String line;
+                        while ((line = br.readLine()) != null) {
+                            sb.append(line).append('\n');
+                            if (sb.length() > 2 * 1024 * 1024) {
+                                throw new IllegalArgumentException("Backup file too large (>2 MB)");
+                            }
                         }
+                        int count = store.importJson(sb.toString());
+                        message = "Imported " + count + " preset(s)!";
+                        ok = true;
                     }
-                    int count = store.importJson(sb.toString());
-                    EqService.startOrRefresh(this);
-                    refreshAllUi(true);
-                    Toast.makeText(this, "Imported " + count + " preset(s)!", Toast.LENGTH_SHORT).show();
+                } catch (Throwable t) {
+                    message = "Import failed: invalid JSON";
                 }
-            } catch (Throwable t) {
-                Toast.makeText(this, "Import failed: invalid JSON", Toast.LENGTH_SHORT).show();
-            }
+                final String resultMessage = message;
+                final boolean imported = ok;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (imported) {
+                        // Imported settings can change band mode / car-sub layout; rebuild the DSP graph now.
+                        engine.rebuildIfNeeded(true);
+                        EqService.startOrRefresh(this);
+                        refreshAllUi(true);
+                    }
+                    Toast.makeText(this, resultMessage, Toast.LENGTH_SHORT).show();
+                });
+            }, "KokerImport").start();
         }
     }
 }

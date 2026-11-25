@@ -6,12 +6,15 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import android.os.Handler;
 import android.os.Looper;
@@ -48,11 +51,15 @@ class MainYouTubeController {
     private TextView ytTrackSub;
     private TextView ytPrevBtn, ytPlayBtn, ytNextBtn, ytShuffleBtn, ytRepeatBtn, ytSpeedBtn, ytSleepBtn;
 
-    private YouTubeStore.Track activeDirectTrack = null;
+    private volatile YouTubeStore.Track activeDirectTrack = null;
     private int consecutiveYtErrors = 0;
     private final Handler ytAutoSyncHandler = new Handler(Looper.getMainLooper());
     private final Random ytRandom = new Random();
     private boolean ytSyncing = false;
+    private boolean videoHeightPending = false;
+    private final Handler ytWebSaveHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService ytSaveExecutor = Executors.newSingleThreadExecutor();
+    private final Runnable ytWebSaveTask;
 
     private final Runnable ytPeriodicSync = new Runnable() {
         @Override
@@ -69,6 +76,7 @@ class MainYouTubeController {
         this.store = store;
         this.ytStore = ytStore;
         this.host = host;
+        this.ytWebSaveTask = () -> ytSaveExecutor.execute(this.ytStore::save);
     }
 
     View buildCard() {
@@ -128,9 +136,13 @@ class MainYouTubeController {
         ytVideoToggleBtn.setPadding(UiStyle.dp(activity, 8), UiStyle.dp(activity, 4), UiStyle.dp(activity, 8), UiStyle.dp(activity, 4));
         ytVideoToggleBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, activity);
-            ytStore.getState().videoExpanded = !ytStore.getState().videoExpanded;
+            YouTubeStore.YtState st = ytStore.getState();
+            st.videoExpanded = true;
+            st.videoOnly = true;
             ytStore.save();
+            if (ytPlayerView != null) ytPlayerView.setVideoOnly(true);
             refreshCard();
+            scrollPlayerIntoView();
         });
         hdr.addView(ytVideoToggleBtn, UiStyle.wrapLp(gap5, 0));
 
@@ -153,6 +165,11 @@ class MainYouTubeController {
             }
 
             @Override
+            public String nextTrackIdForAutoplay() {
+                return autoAdvanceTrackId();
+            }
+
+            @Override
             public void onTrackEnded() {
                 if (SleepTimerManager.get(activity).onTrackFinished()) return;
                 if (ytStore.getState().repeatOne) {
@@ -160,6 +177,7 @@ class MainYouTubeController {
                     YouTubeStore.SavedPlaylist pl = ytStore.getActivePlaylist();
                     if (cur != null) {
                         ytPlayerView.loadTrack(cur.videoId, pl != null ? pl.playlistId : null, true);
+                        scrollPlayerIntoView();
                         return;
                     }
                 }
@@ -175,7 +193,10 @@ class MainYouTubeController {
             public void onWebUrlVisited(String url) {
                 if (ytStore != null && url != null) {
                     ytStore.getState().lastWebUrl = url;
-                    ytStore.save();
+                    // WebView page finishes fire on the main thread; write prefs off-thread
+                    // and coalesce rapid navigation into a single save.
+                    ytWebSaveHandler.removeCallbacks(ytWebSaveTask);
+                    ytWebSaveHandler.postDelayed(ytWebSaveTask, 600);
                 }
             }
 
@@ -315,17 +336,16 @@ class MainYouTubeController {
         YouTubeStore.SavedPlaylist startPl = ytStore.getActivePlaylist();
         YouTubeStore.YtState ys = ytStore.getState();
         ytPlayerView.setPlaybackSpeed(ys.playbackSpeed);
+        ytPlayerView.setVideoOnly(ys.videoOnly);
         if (startPl != null) {
             ytPlayerView.setFullWebMode(ys.fullWebMode);
-            if (ys.fullWebMode && ys.lastWebUrl != null && !ys.lastWebUrl.isEmpty()) {
-                ytPlayerView.loadDirectUrl(ys.lastWebUrl);
-            } else {
-                YouTubeStore.Track cur = ytStore.getCurrentTrack();
-                if (cur != null) {
-                    ytPlayerView.loadTrack(cur.videoId, startPl.playlistId, ys.autoPlayOnStartup);
-                } else if (ys.fullWebMode) {
-                    ytPlayerView.loadTrack(null, startPl.playlistId, ys.autoPlayOnStartup);
-                }
+            YouTubeStore.Track cur = ytStore.getCurrentTrack();
+            // A saved watch URL is the scrolled YouTube page, often a different row than the
+            // selected song. Always reopen the song the app is actually on.
+            if (cur != null) {
+                ytPlayerView.loadTrack(cur.videoId, startPl.playlistId, ys.autoPlayOnStartup);
+            } else if (ys.fullWebMode && !ys.videoOnly) {
+                ytPlayerView.loadTrack(null, startPl.playlistId, ys.autoPlayOnStartup);
             }
             if (ys.autoSyncOnStartup) {
                 syncActiveYouTubePlaylist(false);
@@ -351,6 +371,9 @@ class MainYouTubeController {
 
     void destroy() {
         ytAutoSyncHandler.removeCallbacksAndMessages(null);
+        ytWebSaveHandler.removeCallbacks(ytWebSaveTask);
+        ytSaveExecutor.execute(ytStore::save);
+        ytSaveExecutor.shutdown();
         YouTubePlayerView.setActiveRemoteBridge(null);
         if (ytPlayerView != null) ytPlayerView.destroyPlayer();
     }
@@ -378,15 +401,29 @@ class MainYouTubeController {
         ytSyncBtn.setText(ytSyncing ? "…" : "↻");
         UiStyle.stylePill(activity, ytSyncBtn, ytSyncing, accent);
 
-        boolean expanded = ys.videoExpanded;
-        ytVideoToggleBtn.setText(expanded ? "🎬 Video" : "🎧 Mini");
-        UiStyle.stylePill(activity, ytVideoToggleBtn, expanded, accent);
-        ViewGroup.LayoutParams lp = ytPlayerView.getLayoutParams();
-        int fullH = (ytPlayerView != null && ytPlayerView.isFullWebActive()) ? 330 : 205;
-        int desiredH = UiStyle.dp(activity, expanded ? fullH : 116);
-        if (lp != null && lp.height != desiredH) {
-            lp.height = desiredH;
-            ytPlayerView.setLayoutParams(lp);
+        ytVideoToggleBtn.setText("🎬 Video");
+        UiStyle.stylePill(activity, ytVideoToggleBtn, ys.videoOnly, accent);
+        if (ytPlayerView != null) {
+            ViewGroup.LayoutParams lp = ytPlayerView.getLayoutParams();
+            int desiredH;
+            if (ys.videoOnly) {
+                desiredH = videoOnlyHeightPx();
+            } else {
+                boolean expanded = ys.videoExpanded;
+                int fullH = ytPlayerView.isFullWebActive() ? 330 : 205;
+                desiredH = UiStyle.dp(activity, expanded ? fullH : 116);
+            }
+            if (lp != null && lp.height != desiredH) {
+                lp.height = desiredH;
+                ytPlayerView.setLayoutParams(lp);
+            }
+            if (ys.videoOnly && ytPlayerView.getWidth() <= 0 && !videoHeightPending) {
+                videoHeightPending = true;
+                ytPlayerView.post(() -> {
+                    videoHeightPending = false;
+                    if (ytPlayerView != null && ytPlayerView.getWidth() > 0) refreshCard();
+                });
+            }
         }
 
         UiStyle.stylePill(activity, ytListBtn, false, accent);
@@ -428,7 +465,69 @@ class MainYouTubeController {
         }
     }
 
-    void stepTrack(int delta) {
+    private long lastAutoAdvanceMs = 0;
+
+    /**
+     * WebView bridge thread. Choose the next song and return its id so the page can
+     * start it immediately. A fresh page load from here would stay paused.
+     */
+    synchronized String autoAdvanceTrackId() {
+        long now = System.currentTimeMillis();
+        if (now - lastAutoAdvanceMs < 1800) return "";
+        if (SleepTimerManager.get(activity).onTrackFinished()) return "";
+        lastAutoAdvanceMs = now;
+
+        if (ytStore.getState().repeatOne) {
+            YouTubeStore.Track cur = activeDirectTrack != null ? activeDirectTrack : ytStore.getCurrentTrack();
+            if (cur == null || cur.videoId == null || cur.videoId.isEmpty()) return "";
+            activity.runOnUiThread(() -> {
+                if (host.isHostDestroyed()) return;
+                refreshCard();
+                scrollPlayerIntoView();
+            });
+            return cur.videoId;
+        }
+
+        YouTubeStore.Track queued = ytStore.pollPlayNextQueue();
+        if (queued != null && queued.videoId != null && !queued.videoId.isEmpty()) {
+            activeDirectTrack = queued;
+            ytStore.recordHistory(queued);
+            activity.runOnUiThread(() -> {
+                if (host.isHostDestroyed()) return;
+                refreshCard();
+                scrollPlayerIntoView();
+            });
+            return queued.videoId;
+        }
+
+        YouTubeStore.SavedPlaylist pl = ytStore.getActivePlaylist();
+        if (pl == null || pl.tracks.isEmpty()) return "";
+        int n = pl.tracks.size();
+        YouTubeStore.YtState ys = ytStore.getState();
+        int nextIdx;
+        if (ys.shuffle && n > 1) {
+            nextIdx = ytRandom.nextInt(n);
+            if (nextIdx == ys.currentIndex) nextIdx = (nextIdx + 1) % n;
+        } else {
+            nextIdx = (ys.currentIndex + 1) % n;
+        }
+        activeDirectTrack = null;
+        ys.currentIndex = nextIdx;
+        ys.lastWebUrl = null;
+        ytStore.save();
+        YouTubeStore.Track t = pl.tracks.get(nextIdx);
+        ytStore.recordHistory(t);
+        activity.runOnUiThread(() -> {
+            if (host.isHostDestroyed()) return;
+            if (ytPlayerView != null) ytPlayerView.setPlaybackSpeed(ytStore.getState().playbackSpeed);
+            refreshCard();
+            host.onRefreshYouTubeSubPanelIfOpen();
+            scrollPlayerIntoView();
+        });
+        return t.videoId;
+    }
+
+    synchronized void stepTrack(int delta) {
         if (delta > 0) {
             YouTubeStore.Track queued = ytStore.pollPlayNextQueue();
             if (queued != null) {
@@ -471,6 +570,7 @@ class MainYouTubeController {
                     YouTubeStore.SavedPlaylist active = ytStore.getActivePlaylist();
                     if (active != null && active.id.equals(targetId)) {
                         ytPlayerView.loadTrack(tracks.get(0).videoId, active.playlistId, ytStore.getState().autoPlayOnStartup);
+                        scrollPlayerIntoView();
                     }
                 }
                 if (showToast) {
@@ -505,6 +605,7 @@ class MainYouTubeController {
         ytPlayerView.loadTrack(t.videoId, pl.playlistId, true);
         refreshCard();
         host.onRefreshYouTubeSubPanelIfOpen();
+        scrollPlayerIntoView();
     }
 
     void onPlayDirectTrack(YouTubeStore.Track track) {
@@ -516,6 +617,7 @@ class MainYouTubeController {
         ytPlayerView.setPlaybackSpeed(ytStore.getState().playbackSpeed);
         ytPlayerView.loadTrack(track.videoId, plId, true);
         refreshCard();
+        scrollPlayerIntoView();
     }
 
     void onPlaylistChanged() {
@@ -524,17 +626,51 @@ class MainYouTubeController {
         ytStore.save();
         YouTubeStore.SavedPlaylist pl = ytStore.getActivePlaylist();
         if (pl != null) {
-            ytPlayerView.setFullWebMode(ytStore.getState().fullWebMode);
+            YouTubeStore.YtState state = ytStore.getState();
+            ytPlayerView.setFullWebMode(state.fullWebMode);
             YouTubeStore.Track cur = ytStore.getCurrentTrack();
             if (cur != null) {
                 ytPlayerView.loadTrack(cur.videoId, pl.playlistId, true);
-            } else if (ytStore.getState().fullWebMode) {
+            } else if (state.fullWebMode && !state.videoOnly) {
                 ytPlayerView.loadTrack(null, pl.playlistId, true);
+            } else {
+                // A fresh/empty playlist must not leave the previous playlist's video playing.
+                ytPlayerView.stopAndReset();
             }
+            scrollPlayerIntoView();
         } else if (ytPlayerView != null) {
             ytPlayerView.stopAndReset();
         }
         host.onRefreshDeckRequested();
+    }
+
+    /** Bring the YouTube card to the top of the main scroller, then the video to the top of the player. */
+    private void scrollPlayerIntoView() {
+        if (ytCard == null) return;
+        ytCard.post(() -> {
+            int y = 0;
+            View node = ytCard;
+            while (node != null && !(node.getParent() instanceof ScrollView)) {
+                y += node.getTop();
+                if (!(node.getParent() instanceof View)) {
+                    node = null;
+                    break;
+                }
+                node = (View) node.getParent();
+            }
+            if (node != null && node.getParent() instanceof ScrollView) {
+                y += node.getTop();
+                ((ScrollView) node.getParent()).smoothScrollTo(0, Math.max(0, y - UiStyle.dp(activity, 6)));
+            }
+            if (ytPlayerView != null) ytPlayerView.revealVideo();
+        });
+    }
+
+    private int videoOnlyHeightPx() {
+        // Tall enough for the YouTube player itself. A tight 16:9 crop showed only the
+        // black page behind the picture.
+        boolean web = ytPlayerView != null && ytPlayerView.isFullWebActive();
+        return UiStyle.dp(activity, web ? 330 : 205);
     }
 
     void onFullWebChanged(boolean fullWeb) {

@@ -126,6 +126,7 @@ public class EqStore {
         public String notes = "";              // #17 custom preset note
 
         public EqPreset copy(String newId, String newName, boolean isBuiltIn) {
+            ensureBandArrays(this);
             EqPreset p = new EqPreset();
             p.id = newId;
             p.name = newName;
@@ -165,6 +166,7 @@ public class EqStore {
                 o.put("builtIn", builtIn);
                 o.put("favorite", favorite);
                 o.put("pinnedCar", pinnedCar);
+                ensureBandArrays(this);
                 JSONArray arr10 = new JSONArray();
                 for (int i = 0; i < 10; i++) arr10.put((double) bands10[i]);
                 o.put("bands10", arr10);
@@ -398,6 +400,15 @@ public class EqStore {
             return o;
         }
 
+        /** Android's optString returns the literal "null" for a JSON null; ids must fall back instead. */
+        private static String optStringOr(JSONObject o, String name, String fallback) {
+            if (o == null || !o.has(name)) return fallback;
+            String v = o.optString(name, fallback);
+            if (v == null) return fallback;
+            v = v.trim();
+            return (v.isEmpty() || "null".equals(v)) ? fallback : v;
+        }
+
         public static Settings fromJson(JSONObject o) {
             Settings s = new Settings();
             if (o == null) return s;
@@ -418,9 +429,9 @@ public class EqStore {
             s.highwayBoost = o.optBoolean("highwayBoost", false);
             s.carVizBackdrop = o.optBoolean("carVizBackdrop", true);
             s.wiredAutoSwitch = o.optBoolean("wiredAutoSwitch", true);
-            s.wiredPresetId = o.optString("wiredPresetId", "headphones");
+            s.wiredPresetId = optStringOr(o, "wiredPresetId", "headphones");
             s.visualizerMode = Math.max(0, Math.min(3, o.optInt("visualizerMode", VIZ_BARS)));
-            s.hookMode = o.optInt("hookMode", HOOK_DUAL);
+            s.hookMode = Math.max(0, Math.min(2, o.optInt("hookMode", HOOK_DUAL)));
             s.startOnBoot = o.optBoolean("startOnBoot", true);
             s.carKeepScreenOn = o.optBoolean("carKeepScreenOn", true);
             s.bubbleEnabled = o.optBoolean("bubbleEnabled", false);
@@ -434,21 +445,21 @@ public class EqStore {
             s.vizDecaySpeed = Math.max(0, Math.min(2, o.optInt("vizDecaySpeed", 1)));
             s.vizGradientBars = o.optBoolean("vizGradientBars", false);
             s.compactDeckMode = o.optBoolean("compactDeckMode", false);
-            s.comparePresetId = o.has("comparePresetId") ? o.optString("comparePresetId", null) : null;
+            s.comparePresetId = o.has("comparePresetId") ? optStringOr(o, "comparePresetId", null) : null;
             s.bottomBarPulse = o.optBoolean("bottomBarPulse", true);
             s.orbBeatReactive = o.optBoolean("orbBeatReactive", true);
             s.orbSizeMode = Math.max(0, Math.min(2, o.optInt("orbSizeMode", 1)));
             s.orbAutoFade = o.optBoolean("orbAutoFade", true);
             s.orbDoubleTapAction = Math.max(0, Math.min(3, o.optInt("orbDoubleTapAction", ORB_DT_POPUP)));
-            String ol = o.optString("orbLetter", "K").trim();
+            String ol = optStringOr(o, "orbLetter", "K");
             s.orbLetter = firstCodePoint(ol, "K");
             s.orbAutoTuckLandscape = o.optBoolean("orbAutoTuckLandscape", false);
             s.carVoiceAnnounce = o.optBoolean("carVoiceAnnounce", false);
             s.carNightDim = o.optBoolean("carNightDim", false);
             s.carGpsHighway = o.optBoolean("carGpsHighway", false);
             s.perAppAutoSwitch = o.optBoolean("perAppAutoSwitch", false);
-            s.activePresetId = o.optString("activePresetId", "car_bass");
-            s.phonePresetId = o.optString("phonePresetId", "phone_speaker");
+            s.activePresetId = optStringOr(o, "activePresetId", "car_bass");
+            s.phonePresetId = optStringOr(o, "phonePresetId", "phone_speaker");
             return s;
         }
     }
@@ -598,6 +609,7 @@ public class EqStore {
 
     public static void smoothBands(EqPreset p) {
         if (p == null) return;
+        ensureBandArrays(p);
         float[] s10 = new float[10];
         for (int i = 0; i < 10; i++) {
             float prev = i > 0 ? p.bands10[i - 1] : p.bands10[i];
@@ -701,7 +713,10 @@ public class EqStore {
                 break;
             }
         }
-        int next = (idx + delta + presets.size()) % presets.size();
+        int n = presets.size();
+        int next = idx + delta;
+        next %= n;
+        if (next < 0) next += n;
         EqPreset p = presets.get(next);
         settings.activePresetId = p.id;
         save();
@@ -843,6 +858,21 @@ public class EqStore {
                     else appRules.add(ar);
                 }
             }
+            if (root.has("settings")) {
+                settings = Settings.fromJson(root.getJSONObject("settings"));
+            }
+            if (findPreset(settings.activePresetId) == null && !presets.isEmpty()) {
+                settings.activePresetId = presets.get(0).id;
+            }
+            if (findPreset(settings.phonePresetId) == null && !presets.isEmpty()) {
+                settings.phonePresetId = presets.get(0).id;
+            }
+            if (findPreset(settings.wiredPresetId) == null && !presets.isEmpty()) {
+                settings.wiredPresetId = presets.get(0).id;
+            }
+            if (settings.comparePresetId != null && findPreset(settings.comparePresetId) == null) {
+                settings.comparePresetId = null;
+            }
         } else if (root.has("bands10")) {
             EqPreset p = EqPreset.fromJson(root);
             p.id = "imp_" + UUID.randomUUID().toString().substring(0, 8);
@@ -856,15 +886,17 @@ public class EqStore {
     }
 
     public static float[] to5Bands(float[] b10) {
+        float[] src = fitBands(b10, 10);
         float[] b5 = new float[5];
         for (int i = 0; i < 5; i++) {
-            b5[i] = (b10[i * 2] + b10[i * 2 + 1]) * 0.5f;
+            b5[i] = (src[i * 2] + src[i * 2 + 1]) * 0.5f;
         }
         return b5;
     }
 
     public static void apply5BandChange(EqPreset p, int idx5, float valueDb) {
         if (p == null || idx5 < 0 || idx5 >= 5) return;
+        ensureBandArrays(p);
         float clamped = clamp(valueDb, -MAX_GAIN_DB, MAX_GAIN_DB);
         p.bands10[idx5 * 2] = clamped;
         p.bands10[idx5 * 2 + 1] = clamped;
@@ -872,6 +904,7 @@ public class EqStore {
     }
 
     public static float[] resample10To15(float[] b10) {
+        b10 = fitBands(b10, 10);
         float[] b15 = new float[15];
         for (int i = 0; i < 15; i++) {
             float pos = (i * 9f) / 14f;
@@ -884,6 +917,7 @@ public class EqStore {
     }
 
     public static float[] resample15To10(float[] b15) {
+        b15 = fitBands(b15, 15);
         float[] b10 = new float[10];
         for (int i = 0; i < 10; i++) {
             float pos = (i * 14f) / 9f;
@@ -893,6 +927,24 @@ public class EqStore {
             b10[i] = Math.round((b15[lo] * (1f - f) + b15[hi] * f) * 10f) / 10f;
         }
         return b10;
+    }
+
+    /** Keep a preset's band arrays at 10 and 15 entries so DSP and undo never crash. */
+    public static void ensureBandArrays(EqPreset p) {
+        if (p == null) return;
+        p.bands10 = fitBands(p.bands10, 10);
+        if (p.bands15 == null || p.bands15.length == 0) {
+            p.bands15 = resample10To15(p.bands10);
+        } else {
+            p.bands15 = fitBands(p.bands15, 15);
+        }
+    }
+
+    private static float[] fitBands(float[] src, int n) {
+        float[] out = new float[n];
+        if (src == null || n <= 0) return out;
+        System.arraycopy(src, 0, out, 0, Math.min(n, src.length));
+        return out;
     }
 
     public static float clamp(float v, float min, float max) {

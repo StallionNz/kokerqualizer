@@ -66,13 +66,15 @@ class MainDialogsHelper {
         }
         box.addView(nudgeRow, nrLp);
 
-        int soloIdx = (store.getSettings().bandMode == EqStore.BANDS_5) ? (bandIndex * 2) : bandIndex;
+        boolean fiveBand = store.getSettings().bandMode == EqStore.BANDS_5;
+        int soloIdx = fiveBand ? (bandIndex * 2) : bandIndex;
+        int soloSpan = fiveBand ? 2 : 1;
         final boolean[] soloOn = new boolean[]{false};
         TextView soloBtn = UiStyle.makePill(ctx, "🎧 Solo " + freqLabel + " Band", false, accent);
         soloBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, ctx);
             soloOn[0] = !soloOn[0];
-            engine.setSoloBandIndex(soloOn[0] ? soloIdx : -1);
+            engine.setSoloBandIndex(soloOn[0] ? soloIdx : -1, soloOn[0] ? soloSpan : 1);
             soloBtn.setText(soloOn[0] ? ("🎧 SOLOING " + freqLabel + " (Tap to Stop)") : ("🎧 Solo " + freqLabel + " Band"));
             UiStyle.stylePill(ctx, soloBtn, soloOn[0], 0xFFFFB300);
         });
