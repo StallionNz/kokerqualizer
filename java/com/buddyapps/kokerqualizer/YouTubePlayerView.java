@@ -381,10 +381,14 @@ public class YouTubePlayerView extends FrameLayout {
         iframeLoaded = false;
         playerReady = false;
         initialIframeVideoId = null;
-        if (currentVideoId != null) {
+        if (currentVideoId != null && !currentVideoId.isEmpty()) {
             loadTrack(currentVideoId, currentPlaylistId, isPlaying);
-        } else if (full && currentPlaylistId != null && !videoOnly) {
+        } else if (full && currentPlaylistId != null && !currentPlaylistId.isEmpty() && !videoOnly) {
             webView.loadUrl("https://m.youtube.com/playlist?list=" + sanitize(currentPlaylistId));
+        } else if (full) {
+            // Fresh install / no playlist yet: still show YouTube so sign-in and
+            // browsing work, instead of an empty black WebView.
+            webView.loadUrl("https://m.youtube.com/");
         }
     }
 

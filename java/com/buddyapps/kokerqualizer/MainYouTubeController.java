@@ -353,6 +353,9 @@ class MainYouTubeController {
         } else if (ys.lastWebUrl != null && !ys.lastWebUrl.isEmpty()) {
             ytPlayerView.setFullWebMode(true);
             ytPlayerView.loadDirectUrl(ys.lastWebUrl);
+        } else if (ys.fullWebMode) {
+            ytPlayerView.setFullWebMode(true);
+            ytPlayerView.loadDirectUrl("https://m.youtube.com/");
         }
         ytAutoSyncHandler.postDelayed(ytPeriodicSync, 15 * 60 * 1000L);
     }
@@ -385,17 +388,22 @@ class MainYouTubeController {
         YouTubeStore.SavedPlaylist pl = ytStore.getActivePlaylist();
         YouTubeStore.YtState ys = ytStore.getState();
 
-        if (pl == null) {
+        boolean webOnly = pl == null && ys.fullWebMode;
+        if (pl == null && !webOnly) {
             ytEmptyRow.setVisibility(View.VISIBLE);
             ytPlayerContent.setVisibility(View.GONE);
             return;
         }
-        ytEmptyRow.setVisibility(View.GONE);
+        ytEmptyRow.setVisibility(webOnly ? View.GONE : View.VISIBLE);
         ytPlayerContent.setVisibility(View.VISIBLE);
 
-        int total = pl.tracks.size();
+        int total = pl != null ? pl.tracks.size() : 0;
         int curNum = total > 0 ? (ys.currentIndex + 1) : 0;
-        ytHeaderTitle.setText("🎵 " + pl.name + (total > 0 ? ("  (" + curNum + "/" + total + ")") : ""));
+        if (webOnly) {
+            ytHeaderTitle.setText("🌐 YouTube Web");
+        } else {
+            ytHeaderTitle.setText("🎵 " + pl.name + (total > 0 ? ("  (" + curNum + "/" + total + ")") : ""));
+        }
         ytHeaderTitle.setTextColor(accent);
 
         ytSyncBtn.setText(ytSyncing ? "…" : "↻");
@@ -428,12 +436,16 @@ class MainYouTubeController {
 
         UiStyle.stylePill(activity, ytListBtn, false, accent);
 
-        YouTubeStore.Track cur = activeDirectTrack != null ? activeDirectTrack : ytStore.getCurrentTrack();
+        YouTubeStore.Track cur = webOnly ? null
+                : (activeDirectTrack != null ? activeDirectTrack : ytStore.getCurrentTrack());
         if (cur != null) {
             ytTrackTitle.setText(cur.title);
             ytTrackSub.setText(cur.channel.isEmpty()
                     ? (activeDirectTrack != null ? "Queued / History" : (ys.fullWebMode ? "Full YouTube Mode" : "In-App Player"))
                     : (cur.channel + (cur.duration.isEmpty() ? "" : ("  •  " + cur.duration))));
+        } else if (webOnly) {
+            ytTrackTitle.setText("Browse or sign in to YouTube");
+            ytTrackSub.setText("Tap ≡ List to add a playlist");
         } else {
             ytTrackTitle.setText(ytSyncing ? "Syncing tracks from YouTube..." : "Tap ↻ to sync tracks (or use Full YT Mode)");
             ytTrackSub.setText("Playlist ID: " + pl.playlistId);
@@ -460,7 +472,7 @@ class MainYouTubeController {
             UiStyle.stylePill(activity, ytSleepBtn, stm.isActive(), 0xFFFFB300);
         }
         int qSz = ytStore.getQueueSize();
-        if (qSz > 0 && ytTrackSub != null) {
+        if (qSz > 0 && ytTrackSub != null && !webOnly) {
             ytTrackSub.setText(ytTrackSub.getText() + "  •  " + qSz + " queued next");
         }
     }
