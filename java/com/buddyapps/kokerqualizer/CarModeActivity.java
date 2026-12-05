@@ -2,12 +2,14 @@ package com.buddyapps.kokerqualizer;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.res.Configuration;
 import android.media.AudioManager;
+import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -26,7 +28,6 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -177,12 +178,59 @@ public class CarModeActivity extends Activity {
         super.onDestroy();
     }
 
+    private static final String PREFS_PERMISSION = "kokerqualizer_permission_prefs";
+
+    /**
+     * Ask for location with the same shape as the main app (audit P5-5): a plain-language reason
+     * first, a usable "not now", and a route to the app settings page once Android will no longer
+     * show a prompt. Car Mode used to fire the raw system dialog from a dashboard button.
+     */
+    private void requestLocationWithRationale() {
+        final String permission = Manifest.permission.ACCESS_FINE_LOCATION;
+        boolean askedBefore = getSharedPreferences(PREFS_PERMISSION, MODE_PRIVATE)
+                .getBoolean("asked_" + permission, false);
+        boolean canPrompt = !askedBefore || shouldShowRequestPermissionRationale(permission);
+
+        if (canPrompt) {
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.perm_loc_title)
+                    .setMessage(R.string.perm_loc_why)
+                    .setPositiveButton(R.string.perm_continue, (d, w) -> {
+                        getSharedPreferences(PREFS_PERMISSION, MODE_PRIVATE).edit()
+                                .putBoolean("asked_" + permission, true).apply();
+                        requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOC_PERM);
+                    })
+                    .setNegativeButton(R.string.perm_not_now, (d, w) ->
+                            KokerStatus.showLong(this, R.string.perm_loc_without))
+                    .show();
+            return;
+        }
+
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.perm_loc_title)
+                .setMessage(R.string.perm_denied_message)
+                .setPositiveButton(R.string.perm_open_settings, (d, w) -> openAppPermissionSettings())
+                .setNegativeButton(R.string.perm_not_now, (d, w) ->
+                        KokerStatus.showLong(this, R.string.perm_loc_without))
+                .show();
+    }
+
+    private void openAppPermissionSettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Throwable t) {
+            KokerLog.w("CarModeActivity", "app details settings unavailable", t);
+            KokerStatus.showLong(this, R.string.perm_settings_fallback);
+        }
+    }
+
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_LOC_PERM && carExtras != null && carExtras.hasLocationPermission()) {
-            store.getSettings().carGpsHighway = true;
-            store.save();
+            store.updateSettings(s -> s.carGpsHighway = true);
             carExtras.startGpsSpeed((kmh, autoHwy) -> runOnUiThread(this::refreshClockAndBattery));
             buildUi();
         }
@@ -210,7 +258,7 @@ public class CarModeActivity extends Activity {
                     } else {
                         if (next) KokerMediaListenerService.skipNext(this); else KokerMediaListenerService.skipPrev(this);
                     }
-                    Toast.makeText(this, next ? "⏭ Next Track" : "⏮ Previous Track", Toast.LENGTH_SHORT).show();
+                    KokerStatus.show(this, next ? R.string.car_track_next : R.string.car_track_prev);
                     uiHandler.postDelayed(this::refreshNowPlayingStrip, 350);
                     MotionEvent cancel = MotionEvent.obtain(ev);
                     cancel.setAction(MotionEvent.ACTION_CANCEL);
@@ -317,7 +365,7 @@ public class CarModeActivity extends Activity {
         top.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView title = new TextView(this);
-        title.setText("CAR");
+        title.setText(R.string.car_title);
         title.setTextColor(accent);
         title.setTextSize(15f);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -339,15 +387,15 @@ public class CarModeActivity extends Activity {
 
         // #30 Night-Dim Low-Glare Toggle
         TextView dimBtn = makeBigAction(
-                s.carNightDim ? "🌙" : "☀",
+                getString(s.carNightDim ? R.string.car_night_dim_on : R.string.car_night_dim_off),
                 s.carNightDim ? 0xFFFF8A80 : UiStyle.TEXT_SECONDARY,
                 s.carNightDim ? 0x33FF5252 : UiStyle.SURFACE_ELEV,
                 s.carNightDim ? 0xFFFF5252 : UiStyle.BORDER_SUBTLE, 12.5f);
         dimBtn.setPadding(UiStyle.dp(this, 10), UiStyle.dp(this, 8), UiStyle.dp(this, 10), UiStyle.dp(this, 8));
+        dimBtn.setContentDescription(getString(R.string.car_night_dim_desc));
         dimBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, this);
-            s.carNightDim = !s.carNightDim;
-            store.save();
+            store.updateSettings(st -> st.carNightDim = !st.carNightDim);
             applyNightDimVisual();
             buildUi();
         });
@@ -355,41 +403,42 @@ public class CarModeActivity extends Activity {
 
         // #31 GPS Speed-Linked Highway Boost Toggle
         TextView gpsBtn = makeBigAction(
-                s.carGpsHighway ? "🛰 ON" : "🛰",
+                getString(s.carGpsHighway ? R.string.car_gps_on : R.string.car_gps_off),
                 s.carGpsHighway ? 0xFF00E676 : UiStyle.TEXT_SECONDARY,
                 s.carGpsHighway ? 0x3300E676 : UiStyle.SURFACE_ELEV,
                 s.carGpsHighway ? 0xFF00E676 : UiStyle.BORDER_SUBTLE, 11.5f);
         gpsBtn.setPadding(UiStyle.dp(this, 10), UiStyle.dp(this, 8), UiStyle.dp(this, 10), UiStyle.dp(this, 8));
+        gpsBtn.setContentDescription(getString(R.string.car_gps_desc));
         gpsBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, this);
             if (!s.carGpsHighway && !carExtras.hasLocationPermission()) {
-                requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOC_PERM);
+                requestLocationWithRationale();
                 return;
             }
-            s.carGpsHighway = !s.carGpsHighway;
-            store.save();
-            if (s.carGpsHighway) carExtras.startGpsSpeed((kmh, autoHwy) -> runOnUiThread(this::refreshClockAndBattery));
+            final boolean gpsOn = !s.carGpsHighway;
+            store.updateSettings(st -> st.carGpsHighway = gpsOn);
+            if (gpsOn) carExtras.startGpsSpeed((kmh, autoHwy) -> runOnUiThread(this::refreshClockAndBattery));
             else carExtras.stopGpsSpeed();
             buildUi();
         });
         top.addView(gpsBtn, UiStyle.wrapLp(0, hGap));
 
         TextView vizBtn = makeBigAction(
-                s.carVizBackdrop ? "VIZ" : "VIZ",
+                getString(R.string.car_viz),
                 s.carVizBackdrop ? accent : UiStyle.TEXT_SECONDARY,
                 s.carVizBackdrop ? EqStore.withAlpha(accent, 34) : UiStyle.SURFACE_ELEV,
                 s.carVizBackdrop ? accent : UiStyle.BORDER_SUBTLE, 11.5f);
         vizBtn.setPadding(UiStyle.dp(this, 10), UiStyle.dp(this, 8), UiStyle.dp(this, 10), UiStyle.dp(this, 8));
+        vizBtn.setContentDescription(getString(R.string.car_viz_desc));
         vizBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, this);
-            s.carVizBackdrop = !s.carVizBackdrop;
-            store.save();
+            store.updateSettings(st -> st.carVizBackdrop = !st.carVizBackdrop);
             syncBackdropListener();
             buildUi();
         });
         top.addView(vizBtn, UiStyle.wrapLp(0, hGap));
 
-        TextView exitBtn = makeBigAction("EXIT", 0xFFCBD5E1, UiStyle.SURFACE_ELEV, UiStyle.BORDER_SUBTLE, 11.5f);
+        TextView exitBtn = makeBigAction(getString(R.string.car_exit), 0xFFCBD5E1, UiStyle.SURFACE_ELEV, UiStyle.BORDER_SUBTLE, 11.5f);
         exitBtn.setPadding(UiStyle.dp(this, 10), UiStyle.dp(this, 8), UiStyle.dp(this, 10), UiStyle.dp(this, 8));
         exitBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, this);
@@ -397,7 +446,8 @@ public class CarModeActivity extends Activity {
         });
         top.addView(exitBtn, UiStyle.wrapLp(0, hGap));
 
-        TextView stopAllBtn = makeBigAction("⏻", 0xFFFF5252, 0x33FF1744, 0xFFFF5252, 13f);
+        TextView stopAllBtn = makeBigAction(getString(R.string.car_stop_all), 0xFFFF5252, 0x33FF1744, 0xFFFF5252, 13f);
+        stopAllBtn.setContentDescription(getString(R.string.car_stop_all_desc));
         stopAllBtn.setPadding(UiStyle.dp(this, 10), UiStyle.dp(this, 8), UiStyle.dp(this, 10), UiStyle.dp(this, 8));
         stopAllBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, this);
@@ -422,15 +472,14 @@ public class CarModeActivity extends Activity {
         powerRow.setLayoutParams(prLp);
 
         TextView powerBtn = makeBigAction(
-                s.eqEnabled ? "● EQ ON" : "○ BYPASS",
+                getString(s.eqEnabled ? R.string.car_eq_on : R.string.car_eq_bypass),
                 s.eqEnabled ? accent : 0xFF94A3B8,
                 s.eqEnabled ? EqStore.withAlpha(accent, 44) : UiStyle.SURFACE_CARD,
                 s.eqEnabled ? accent : UiStyle.BORDER_SUBTLE,
                 16f);
         powerBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, this);
-            s.eqEnabled = !s.eqEnabled;
-            store.save();
+            store.updateSettings(st -> st.eqEnabled = !st.eqEnabled);
             EqService.startOrRefresh(this);
             buildUi();
         });
@@ -439,15 +488,14 @@ public class CarModeActivity extends Activity {
         powerRow.addView(powerBtn, lp1);
 
         TextView hwyBtn = makeBigAction(
-                s.highwayBoost ? "🛣 HWY ON" : "🛣 HWY +3dB",
+                getString(s.highwayBoost ? R.string.car_hwy_on : R.string.car_hwy_off),
                 s.highwayBoost ? 0xFF00E676 : UiStyle.TEXT_PRIMARY,
                 s.highwayBoost ? 0x3800E676 : UiStyle.SURFACE_CARD,
                 s.highwayBoost ? 0xFF00E676 : UiStyle.BORDER_SUBTLE,
                 14.5f);
         hwyBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, this);
-            s.highwayBoost = !s.highwayBoost;
-            store.save();
+            store.updateSettings(st -> st.highwayBoost = !st.highwayBoost);
             EqService.startOrRefresh(this);
             buildUi();
         });
@@ -457,7 +505,7 @@ public class CarModeActivity extends Activity {
 
         boolean ab = engine.isAbFlatCompare();
         TextView abBtn = makeBigAction(
-                ab ? "FLAT" : "A/B",
+                getString(ab ? R.string.car_ab_flat : R.string.car_ab),
                 ab ? 0xFFFFB300 : UiStyle.TEXT_PRIMARY,
                 ab ? 0x33FFB300 : UiStyle.SURFACE_CARD,
                 ab ? 0xFFFFB300 : UiStyle.BORDER_SUBTLE,
@@ -487,7 +535,7 @@ public class CarModeActivity extends Activity {
             bassCard.setPadding(UiStyle.dp(this, 16), UiStyle.dp(this, 10), UiStyle.dp(this, 16), UiStyle.dp(this, 10));
 
             TextView bLabel = new TextView(this);
-            bLabel.setText(String.format(Locale.US, "BASS BOOST (%s)  •  %d%%",
+            bLabel.setText(String.format(Locale.US, getString(R.string.car_bass_boost),
                     EqStore.bassStyleName(active.bassStyle), Math.round(active.bassBoost)));
             bLabel.setTextColor(accent);
             bLabel.setTextSize(14f);
@@ -502,7 +550,7 @@ public class CarModeActivity extends Activity {
                 @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                     if (!fromUser) return;
                     active.bassBoost = progress;
-                    bLabel.setText(String.format(Locale.US, "BASS BOOST (%s)  •  %d%%",
+                    bLabel.setText(String.format(Locale.US, getString(R.string.car_bass_boost),
                             EqStore.bassStyleName(active.bassStyle), progress));
                     engine.applyCurrent();
                 }
@@ -539,7 +587,7 @@ public class CarModeActivity extends Activity {
 
         RotaryKnobView bassKnob = new RotaryKnobView(this);
         if (active != null) {
-            bassKnob.configure("BASS • " + EqStore.bassStyleName(active.bassStyle).toUpperCase(Locale.US),
+            bassKnob.configure(getString(R.string.car_bass_knob, EqStore.bassStyleName(active.bassStyle).toUpperCase(Locale.US)),
                     0f, 100f, 0f, false,
                     v -> Math.round(v) + "%",
                     new RotaryKnobView.Listener() {
@@ -564,14 +612,13 @@ public class CarModeActivity extends Activity {
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         TextView pwr = makeBigAction(
-                s.eqEnabled ? "● ON" : "○ OFF",
+                getString(s.eqEnabled ? R.string.car_eq_on_short : R.string.car_eq_off_short),
                 s.eqEnabled ? accent : 0xFF94A3B8,
                 s.eqEnabled ? EqStore.withAlpha(accent, 45) : UiStyle.SURFACE_ELEV,
                 s.eqEnabled ? accent : UiStyle.BORDER_SUBTLE, 14f);
         pwr.setOnClickListener(v -> {
             UiStyle.hapticTick(v, this);
-            s.eqEnabled = !s.eqEnabled;
-            store.save();
+            store.updateSettings(st -> st.eqEnabled = !st.eqEnabled);
             EqService.startOrRefresh(this);
             buildUi();
         });
@@ -580,14 +627,13 @@ public class CarModeActivity extends Activity {
         btnRow.addView(pwr, pLp);
 
         TextView hwy = makeBigAction(
-                s.highwayBoost ? "🛣 ON" : "🛣 HWY",
+                getString(s.highwayBoost ? R.string.car_hwy_on_short : R.string.car_hwy_short),
                 s.highwayBoost ? 0xFF00E676 : UiStyle.TEXT_PRIMARY,
                 s.highwayBoost ? 0x3800E676 : UiStyle.SURFACE_ELEV,
                 s.highwayBoost ? 0xFF00E676 : UiStyle.BORDER_SUBTLE, 14f);
         hwy.setOnClickListener(v -> {
             UiStyle.hapticTick(v, this);
-            s.highwayBoost = !s.highwayBoost;
-            store.save();
+            store.updateSettings(st -> st.highwayBoost = !st.highwayBoost);
             EqService.startOrRefresh(this);
             buildUi();
         });
@@ -595,7 +641,7 @@ public class CarModeActivity extends Activity {
 
         boolean ab = engine.isAbFlatCompare();
         TextView abBtn = makeBigAction(
-                ab ? "FLAT" : "A/B",
+                getString(ab ? R.string.car_ab_flat : R.string.car_ab),
                 ab ? 0xFFFFB300 : UiStyle.TEXT_PRIMARY,
                 ab ? 0x33FFB300 : UiStyle.SURFACE_ELEV,
                 ab ? 0xFFFFB300 : UiStyle.BORDER_SUBTLE, 14f);
@@ -702,33 +748,33 @@ public class CarModeActivity extends Activity {
             nowPlayingTv.setTextColor(accent);
             nowPlayingTv.setBackground(UiStyle.roundRect(0xCC0E1118, EqStore.withAlpha(accent, 110), UiStyle.dp(this, 1), UiStyle.dp(this, 12)));
             if (playPauseBtn != null) {
-                playPauseBtn.setText(inApp.isPlaying() ? "⏸  PAUSE" : "▶  PLAY");
+                playPauseBtn.setText(inApp.isPlaying() ? R.string.car_pause : R.string.car_play);
             }
             return;
         }
 
         if (!KokerMediaListenerService.hasMediaAccess(this)) {
-            nowPlayingTv.setText("⚠ Tap to enable Media Access for external apps (or play YouTube in-app)");
+            nowPlayingTv.setText(R.string.car_media_warning);
             nowPlayingTv.setTextColor(0xFFFFB300);
             nowPlayingTv.setBackground(UiStyle.roundRect(0x28FFB300, 0xAAFFB300, UiStyle.dp(this, 1), UiStyle.dp(this, 12)));
         } else {
             String np = KokerMediaListenerService.getNowPlayingLabel(this);
-            nowPlayingTv.setText(np != null ? np : "♪  Ready — Play music in Kokerqualizer or your app");
+            nowPlayingTv.setText(np != null ? np : getString(R.string.car_media_ready));
             nowPlayingTv.setTextColor(np != null ? accent : UiStyle.TEXT_SECONDARY);
             nowPlayingTv.setBackground(UiStyle.roundRect(0xCC0E1118, EqStore.withAlpha(accent, 75), UiStyle.dp(this, 1), UiStyle.dp(this, 12)));
         }
         if (playPauseBtn != null && KokerMediaListenerService.hasMediaAccess(this)) {
             boolean playing = KokerMediaListenerService.isPlayingNow(this);
-            playPauseBtn.setText(playing ? "⏸  PAUSE" : "▶  PLAY");
+            playPauseBtn.setText(playing ? R.string.car_pause : R.string.car_play);
         }
     }
 
     private void openMediaAccessSettings() {
         try {
             startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
-            Toast.makeText(this, "Enable Kokerqualizer Media Control, then come back", Toast.LENGTH_LONG).show();
+            KokerStatus.showLong(this, R.string.car_media_access_hint);
         } catch (Throwable t) {
-            Toast.makeText(this, "Open Android Settings → Notification access → Kokerqualizer", Toast.LENGTH_LONG).show();
+            KokerStatus.showLong(this, R.string.car_media_access_fallback);
         }
     }
 
@@ -737,7 +783,8 @@ public class CarModeActivity extends Activity {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, heightPx));
 
-        TextView prev = makeBigAction("⏮  PREV", UiStyle.TEXT_PRIMARY, 0xDD0E1118, UiStyle.BORDER_SUBTLE, 15.5f);
+        TextView prev = makeBigAction(getString(R.string.car_prev), UiStyle.TEXT_PRIMARY, 0xDD0E1118, UiStyle.BORDER_SUBTLE, 15.5f);
+        prev.setContentDescription(getString(R.string.car_prev_desc));
         prev.setOnClickListener(v -> {
             UiStyle.hapticTick(v, this);
             YouTubePlayerView.RemoteBridge inApp = shouldControlInAppYouTube() ? YouTubePlayerView.getActiveRemoteBridge() : null;
@@ -749,7 +796,8 @@ public class CarModeActivity extends Activity {
             uiHandler.postDelayed(this::refreshNowPlayingStrip, 350);
         });
 
-        playPauseBtn = makeBigAction("⏯  PLAY / PAUSE", accent, EqStore.withAlpha(accent, 42), accent, 15.5f);
+        playPauseBtn = makeBigAction(getString(R.string.car_play_pause), accent, EqStore.withAlpha(accent, 42), accent, 15.5f);
+        playPauseBtn.setContentDescription(getString(R.string.car_play_pause_desc));
         playPauseBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, this);
             YouTubePlayerView.RemoteBridge inApp = shouldControlInAppYouTube() ? YouTubePlayerView.getActiveRemoteBridge() : null;
@@ -761,7 +809,8 @@ public class CarModeActivity extends Activity {
             uiHandler.postDelayed(this::refreshNowPlayingStrip, 250);
         });
 
-        TextView next = makeBigAction("NEXT  ⏭", UiStyle.TEXT_PRIMARY, 0xDD0E1118, UiStyle.BORDER_SUBTLE, 15.5f);
+        TextView next = makeBigAction(getString(R.string.car_next), UiStyle.TEXT_PRIMARY, 0xDD0E1118, UiStyle.BORDER_SUBTLE, 15.5f);
+        next.setContentDescription(getString(R.string.car_next_desc));
         next.setOnClickListener(v -> {
             UiStyle.hapticTick(v, this);
             YouTubePlayerView.RemoteBridge inApp = shouldControlInAppYouTube() ? YouTubePlayerView.getActiveRemoteBridge() : null;

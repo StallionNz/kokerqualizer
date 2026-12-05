@@ -12,7 +12,7 @@ import android.widget.TextView;
 
 /**
  * Owns the slide-out navigation drawer and full-screen sub-panel overlay
- * (Presets, Auto-EQ, Calibration, YouTube, Devices, Sound Test, Health, Settings).
+ * (Presets, Auto-EQ, Calibration, Measurement, YouTube, Devices, Sound Test, Health, Settings).
  */
 class MainNavigationController {
     static final int PANEL_NONE = 0;
@@ -24,12 +24,14 @@ class MainNavigationController {
     static final int PANEL_YOUTUBE = 6;
     static final int PANEL_CALIBRATE = 7;
     static final int PANEL_AUTOEQ = 8;
+    static final int PANEL_MEASURE = 9;
 
     interface Callbacks {
         void onToggleFloatingBubble();
         void onToggleMorphPad();
         void onShowSleepTimer();
         void onStopSoundTest();
+        void onStopMeasurement();
         void onPanelClosed();
     }
 
@@ -96,6 +98,7 @@ class MainNavigationController {
     void openPanel(int panel) {
         if (openSubPanel != panel) {
             callbacks.onStopSoundTest();
+            callbacks.onStopMeasurement();
         }
         openSubPanel = panel;
         subPanelOverlay.setVisibility(View.VISIBLE);
@@ -106,6 +109,7 @@ class MainNavigationController {
 
     void closePanel() {
         callbacks.onStopSoundTest();
+        callbacks.onStopMeasurement();
         openSubPanel = PANEL_NONE;
         subPanelOverlay.setVisibility(View.GONE);
         callbacks.onPanelClosed();
@@ -136,6 +140,9 @@ class MainNavigationController {
         } else if (openSubPanel == PANEL_CALIBRATE) {
             subPanelTitle.setText("Speaker Calibration");
             subPanelScroll.addView(DrawerPanels.buildCalibrationPanel(activity, drawerHost, calStepRef, calOffsetsRef));
+        } else if (openSubPanel == PANEL_MEASURE) {
+            subPanelTitle.setText("Mic Measurement");
+            subPanelScroll.addView(DrawerPanels.buildMeasurementPanel(activity, drawerHost));
         } else if (openSubPanel == PANEL_SETTINGS) {
             subPanelTitle.setText("Settings");
             subPanelScroll.addView(DrawerPanels.buildSettingsPanel(activity, drawerHost));
@@ -226,6 +233,7 @@ class MainNavigationController {
         });
         addDrawerItem(drawerContent, "🎧  Auto-EQ Headphone & Speaker Library", () -> { closeDrawer(); openPanel(PANEL_AUTOEQ); });
         addDrawerItem(drawerContent, "🎯  Speaker Calibration Wizard", () -> { closeDrawer(); openPanel(PANEL_CALIBRATE); });
+        addDrawerItem(drawerContent, "🎚  Mic Measurement Assistant", () -> { closeDrawer(); openPanel(PANEL_MEASURE); });
         addDrawerItem(drawerContent, "🎵  YouTube Playlists & History", () -> { closeDrawer(); openPanel(PANEL_YOUTUBE); });
         addDrawerItem(drawerContent, "⏰  Sleep Timer (Fade & Exit)", () -> { closeDrawer(); callbacks.onShowSleepTimer(); });
         addDrawerItem(drawerContent, "⭐  Preset Library, Tags & Share Codes", () -> { closeDrawer(); openPanel(PANEL_PRESETS); });

@@ -8,7 +8,6 @@ import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.util.List;
 import java.util.Locale;
@@ -98,7 +97,7 @@ class YouTubeDrawerPanel {
         if (activePl == null) {
             LinearLayout emptyCard = DrawerPanels.makeCard(ctx, accent);
             TextView msg = new TextView(ctx);
-            msg.setText("No YouTube playlists added yet. Tap '+ Add YouTube Playlist' above and paste any YouTube or YouTube Music playlist link (Public or Unlisted for live track sync, or turn on Full YouTube Web Mode to sign in for private playlists).");
+            msg.setText(R.string.yt_empty_playlists);
             msg.setTextColor(UiStyle.TEXT_SECONDARY);
             msg.setTextSize(13.5f);
             emptyCard.addView(msg);
@@ -136,7 +135,7 @@ class YouTubeDrawerPanel {
         searchRow.setOrientation(LinearLayout.HORIZONTAL);
         searchRow.setGravity(Gravity.CENTER_VERTICAL);
         EditText searchEt = new EditText(ctx);
-        searchEt.setHint("Filter tracks in " + activePl.name + "...");
+        searchEt.setHint(ctx.getString(R.string.yt_track_search_hint, activePl.name));
         searchEt.setText(filterRef[0]);
         searchEt.setTextColor(UiStyle.TEXT_PRIMARY);
         searchEt.setHintTextColor(UiStyle.TEXT_MUTED);
@@ -166,7 +165,7 @@ class YouTubeDrawerPanel {
         List<YouTubeStore.Track> tracks = activePl.tracks;
         if (tracks.isEmpty()) {
             TextView noTracks = new TextView(ctx);
-            noTracks.setText("No tracks synced yet. Tap '↻ Sync Now' above (make sure your playlist is Public or Unlisted).");
+            noTracks.setText(R.string.yt_empty_tracks);
             noTracks.setTextColor(UiStyle.TEXT_MUTED);
             noTracks.setTextSize(13f);
             noTracks.setPadding(UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 8));
@@ -233,7 +232,7 @@ class YouTubeDrawerPanel {
                 row.setOnLongClickListener(v -> {
                     UiStyle.hapticTick(v, ctx);
                     ytStore.queuePlayNext(t);
-                    Toast.makeText(ctx, "Queued next: " + t.title + " (" + ytStore.getQueueSize() + " in queue)", Toast.LENGTH_SHORT).show();
+                    KokerStatus.show(ctx, ctx.getString(R.string.status_queued_next, t.title, ytStore.getQueueSize()));
                     host.onStateMutated();
                     return true;
                 });
@@ -249,7 +248,7 @@ class YouTubeDrawerPanel {
         List<YouTubeStore.Track> history = ytStore.getRecentHistory();
         if (!history.isEmpty()) {
             TextView hLbl = new TextView(ctx);
-            hLbl.setText("RECENTLY PLAYED (" + history.size() + ")  •  Long-press playlist tracks to Queue Next");
+            hLbl.setText(ctx.getString(R.string.yt_recent_header, history.size()));
             hLbl.setTextColor(UiStyle.TEXT_MUTED);
             hLbl.setTextSize(11f);
             hLbl.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -286,27 +285,27 @@ class YouTubeDrawerPanel {
         box.setPadding(pad, pad, pad, pad);
 
         EditText urlEt = new EditText(ctx);
-        urlEt.setHint("Paste YouTube / YT Music playlist URL or ID");
+        urlEt.setHint(R.string.dialog_playlist_url_hint);
         urlEt.setTextColor(UiStyle.TEXT_PRIMARY);
         urlEt.setHintTextColor(UiStyle.TEXT_MUTED);
         urlEt.setSingleLine(false);
         box.addView(urlEt);
 
         EditText nameEt = new EditText(ctx);
-        nameEt.setHint("Optional name (auto-detected if blank)");
+        nameEt.setHint(R.string.dialog_playlist_name_hint);
         nameEt.setTextColor(UiStyle.TEXT_PRIMARY);
         nameEt.setHintTextColor(UiStyle.TEXT_MUTED);
         nameEt.setSingleLine(true);
         box.addView(nameEt);
 
         new AlertDialog.Builder(ctx)
-                .setTitle("Add YouTube Playlist")
+                .setTitle(R.string.dialog_playlist_title)
                 .setView(box)
-                .setPositiveButton("Add & Sync", (d, w) -> {
+                .setPositiveButton(R.string.dialog_add_sync, (d, w) -> {
                     String raw = urlEt.getText().toString().trim();
                     String plId = YouTubePlaylistSync.extractPlaylistId(raw);
                     if (plId == null) {
-                        Toast.makeText(ctx, "Couldn't find a playlist ID (needs ?list=...)", Toast.LENGTH_LONG).show();
+                        KokerStatus.showLong(ctx, R.string.status_playlist_id_missing);
                         return;
                     }
                     String customName = nameEt.getText().toString().trim();
@@ -314,7 +313,7 @@ class YouTubeDrawerPanel {
                     host.onYtPlaylistChanged();
                     host.onYtSyncNow();
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(R.string.dialog_cancel, null)
                 .show();
     }
 

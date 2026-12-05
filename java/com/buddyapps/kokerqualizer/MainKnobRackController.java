@@ -1,6 +1,8 @@
 package com.buddyapps.kokerqualizer;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.GridLayout;
@@ -20,7 +22,7 @@ class MainKnobRackController {
         void commitDragSnapshot();
         void pushUndo(EqStore.EqPreset preset);
         void resetMorphPadBase();
-        void updateTelemetryStrip();
+        void refreshTelemetry();
         void refreshUndoRedoPills();
         void refreshAllUi(boolean animate);
         void showLockedToast();
@@ -39,6 +41,33 @@ class MainKnobRackController {
     private final TextView[] reverbBtns = new TextView[5];
     private final TextView[] limCeilingBtns = new TextView[3];
     private TextView autoGainPill, loudnessPill, monoPill, subCutPill, warmthPill, xfeedPill, nightPill;
+
+    /**
+     * Audit P0-4: onValueChanging fires continuously during a drag and each call used to
+     * rebuild the entire DSP chain. Updates are coalesced to roughly one per 32 ms, with a
+     * guaranteed trailing apply so the value the user released on is always the one applied.
+     */
+    private final Handler dragHandler = new Handler(Looper.getMainLooper());
+    private boolean dragApplyScheduled = false;
+    private final Runnable dragApplyTask = new Runnable() {
+        @Override public void run() {
+            dragApplyScheduled = false;
+            engine.applyCurrent();
+            host.refreshTelemetry();
+        }
+    };
+
+    private void applyDragThrottled() {
+        if (dragApplyScheduled) return;
+        dragApplyScheduled = true;
+        dragHandler.postDelayed(dragApplyTask, 32L);
+    }
+
+    private void flushDragApply() {
+        dragHandler.removeCallbacks(dragApplyTask);
+        dragApplyScheduled = false;
+        engine.applyCurrent();
+    }
 
     MainKnobRackController(Context ctx, EqStore store, EqEngine engine, Host host) {
         this.ctx = ctx;
@@ -70,21 +99,22 @@ class MainKnobRackController {
         loudnessPill.setPadding(UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4));
         loudnessPill.setOnClickListener(v -> {
             UiStyle.hapticTick(v, ctx);
-            store.getSettings().autoLoudness = !store.getSettings().autoLoudness;
-            store.save();
+            store.updateSettings(s -> s.autoLoudness = !s.autoLoudness);
             EqService.startOrRefresh(ctx);
             host.refreshAllUi(false);
         });
         int pGapPx = UiStyle.dp(ctx, 5);
         topRow.addView(loudnessPill, UiStyle.wrapLp(0, pGapPx));
 
-        monoPill = UiStyle.makePill(ctx, "Mono", false, EqStore.DEFAULT_ACCENT);
+        // Labelled "Center": this centres the stereo image and disables widening, it does
+        // not sum L+R into real mono (audit P0-2). The setting key keeps its old name so
+        // existing user preferences keep loading.
+        monoPill = UiStyle.makePill(ctx, "Center", false, EqStore.DEFAULT_ACCENT);
         monoPill.setTextSize(10f);
         monoPill.setPadding(UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4));
         monoPill.setOnClickListener(v -> {
             UiStyle.hapticTick(v, ctx);
-            store.getSettings().monoAudio = !store.getSettings().monoAudio;
-            store.save();
+            store.updateSettings(s -> s.monoAudio = !s.monoAudio);
             EqService.startOrRefresh(ctx);
             host.refreshAllUi(false);
         });
@@ -95,8 +125,7 @@ class MainKnobRackController {
         autoGainPill.setPadding(UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4));
         autoGainPill.setOnClickListener(v -> {
             UiStyle.hapticTick(v, ctx);
-            store.getSettings().autoGain = !store.getSettings().autoGain;
-            store.save();
+            store.updateSettings(s -> s.autoGain = !s.autoGain);
             EqService.startOrRefresh(ctx);
             host.refreshAllUi(false);
         });
@@ -378,10 +407,10 @@ class MainKnobRackController {
             @Override public void onValueChanging(float value) {
                 host.ensureDragSnapshot();
                 setter.set(value);
-                engine.applyCurrent();
-                host.updateTelemetryStrip();
+                applyDragThrottled();
             }
             @Override public void onValueFinished(float value) {
+                flushDragApply();
                 host.commitDragSnapshot();
                 host.resetMorphPadBase();
                 EqStore.EqPreset p = store.getActivePreset();
@@ -390,7 +419,7 @@ class MainKnobRackController {
                     EqService.startOrRefresh(ctx);
                 }
                 host.refreshUndoRedoPills();
-                host.updateTelemetryStrip();
+                host.refreshTelemetry();
             }
             @Override public void onLockedTouch() { host.showLockedToast(); }
         });

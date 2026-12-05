@@ -1,6 +1,7 @@
 package com.buddyapps.kokerqualizer;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -9,11 +10,22 @@ import java.util.Locale;
 /**
  * Sleep Timer (#32): Supports 15m / 30m / 60m / End of Track countdown
  * with smooth 5-second DSP fade-out before triggering Stop All & Exit!
+ *
+ * Audit P0-3: the deadline is persisted, so process death no longer silently cancels a
+ * running timer, and the fade only re-applies the DSP chain when the attenuation has
+ * actually moved instead of on every tick.
  */
 public class SleepTimerManager {
     public interface Listener {
         void onSleepTimerChanged();
     }
+
+    private static final String PREFS = "kokerqualizer_sleep_prefs";
+    private static final String KEY_DEADLINE = "deadline_ms";
+    private static final String KEY_TRACK_END = "stop_after_track";
+
+    /** Only re-apply the effect chain when the fade moved by at least this much. */
+    private static final float FADE_STEP_DB = 1.0f;
 
     private static SleepTimerManager instance;
     private final Context appCtx;
@@ -24,6 +36,7 @@ public class SleepTimerManager {
     private volatile boolean stopAfterCurrentTrack = false;
     private volatile Listener listener;
     private volatile String statusLabel = "⏰ Sleep";
+    private float appliedFadeDb = 0f;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -33,20 +46,26 @@ public class SleepTimerManager {
             if (remMs <= 0L) {
                 endTimeMs = 0L;
                 stopAfterCurrentTrack = false;
+                appliedFadeDb = 0f;
                 EqEngine.get(appCtx).setSleepFadeDb(0f);
+                persist();
                 updateStatusLabel();
                 notifyListener();
                 EqService.shutdownAppAndMusic(appCtx);
                 return;
             }
-            // Smooth 5-second fade-out right before sleep shutdown
             if (remMs <= 5000L) {
-                float frac = 1f - (remMs / 5000f); // 0 -> 1
-                EqEngine.get(appCtx).setSleepFadeDb(-frac * 32f);
-                EqEngine.get(appCtx).applyCurrent();
+                // Smooth 5-second fade-out right before sleep shutdown. Each step that
+                // crosses FADE_STEP_DB re-applies the chain; the rest are skipped.
+                float targetDb = -(1f - (remMs / 5000f)) * 32f;
+                if (Math.abs(targetDb - appliedFadeDb) >= FADE_STEP_DB) {
+                    appliedFadeDb = targetDb;
+                    EqEngine.get(appCtx).setSleepFadeDb(targetDb);
+                    EqEngine.get(appCtx).applyCurrent();
+                }
                 updateStatusLabel();
                 notifyListener();
-                handler.postDelayed(this, 250);
+                handler.postDelayed(this, 200);
             } else {
                 updateStatusLabel();
                 notifyListener();
@@ -80,6 +99,8 @@ public class SleepTimerManager {
         cancel();
         if (minutes <= 0) return;
         endTimeMs = System.currentTimeMillis() + minutes * 60_000L;
+        appliedFadeDb = 0f;
+        persist();
         updateStatusLabel();
         handler.post(tick);
         notifyListener();
@@ -88,6 +109,7 @@ public class SleepTimerManager {
     public void setStopAfterCurrentTrack() {
         cancel();
         stopAfterCurrentTrack = true;
+        persist();
         updateStatusLabel();
         notifyListener();
     }
@@ -101,9 +123,42 @@ public class SleepTimerManager {
         handler.removeCallbacks(tick);
         endTimeMs = 0L;
         stopAfterCurrentTrack = false;
+        appliedFadeDb = 0f;
         EqEngine.get(appCtx).setSleepFadeDb(0f);
+        persist();
         updateStatusLabel();
         notifyListener();
+    }
+
+    /**
+     * Re-arm a countdown that was running when the process died. Called by EqService on
+     * start, so a timer started before an OEM cleanup keeps counting after the restart.
+     */
+    public void restorePendingTimer() {
+        if (isActive()) return;
+        SharedPreferences p = prefs();
+        long deadline = p.getLong(KEY_DEADLINE, 0L);
+        boolean trackEnd = p.getBoolean(KEY_TRACK_END, false);
+        if (deadline > 0L) {
+            if (deadline <= System.currentTimeMillis()) {
+                // Expired while nothing was running: nothing left to fade out.
+                endTimeMs = 0L;
+                stopAfterCurrentTrack = false;
+                persist();
+                return;
+            }
+            endTimeMs = deadline;
+            stopAfterCurrentTrack = false;
+            appliedFadeDb = EqEngine.get(appCtx).getSleepFadeDb();
+            updateStatusLabel();
+            handler.removeCallbacks(tick);
+            handler.post(tick);
+            notifyListener();
+        } else if (trackEnd) {
+            stopAfterCurrentTrack = true;
+            updateStatusLabel();
+            notifyListener();
+        }
     }
 
     /**
@@ -116,7 +171,9 @@ public class SleepTimerManager {
         stopAfterCurrentTrack = false;
         endTimeMs = 0L;
         handler.removeCallbacks(tick);
+        appliedFadeDb = 0f;
         EqEngine.get(appCtx).setSleepFadeDb(0f);
+        persist();
         updateStatusLabel();
         notifyListener();
         handler.post(() -> EqService.shutdownAppAndMusic(appCtx));
@@ -125,6 +182,21 @@ public class SleepTimerManager {
 
     public String getStatusLabel() {
         return statusLabel;
+    }
+
+    private SharedPreferences prefs() {
+        return appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    private void persist() {
+        try {
+            prefs().edit()
+                    .putLong(KEY_DEADLINE, endTimeMs)
+                    .putBoolean(KEY_TRACK_END, stopAfterCurrentTrack)
+                    .apply();
+        } catch (Throwable t) {
+            KokerLog.w("SleepTimer", "timer state could not be persisted", t);
+        }
     }
 
     private void updateStatusLabel() {

@@ -56,6 +56,16 @@ public class SoundMorphPadView extends View {
         labelPaint.setTextSize(UiStyle.dpf(context, 10f));
         labelPaint.setFakeBoldText(true);
         labelPaint.setColor(UiStyle.TEXT_MUTED);
+
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        updateA11y();
+    }
+
+    /** Two-axis puck position in words, so TalkBack has something to read (audit P3-1). */
+    private void updateA11y() {
+        String x = posX < -0.15f ? "warm" : (posX > 0.15f ? "punchy" : "balanced");
+        String y = posY < -0.15f ? "sub-bass" : (posY > 0.15f ? "vocal" : "mid");
+        setContentDescription("Sound morph pad: " + x + ", " + y + (locked ? ", locked" : ""));
     }
 
     public void setListener(Listener l) { this.listener = l; }
@@ -64,12 +74,14 @@ public class SoundMorphPadView extends View {
         this.accentColor = accent;
         this.eqActive = active;
         this.locked = locked;
+        updateA11y();
         invalidate();
     }
 
     public void setCoords(float x, float y) {
         this.posX = EqStore.clamp(x, -1f, 1f);
         this.posY = EqStore.clamp(y, -1f, 1f);
+        updateA11y();
         invalidate();
     }
 
@@ -191,6 +203,7 @@ public class SoundMorphPadView extends View {
         posX = nx;
         posY = ny;
         if (listener != null) listener.onMorphChanging(posX, posY);
+        updateA11y();
         invalidate();
     }
 }

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- AMOLED UI palette. Kept in one place so the theme and widgets agree. -->
+    <color name="koker_background">#05060A</color>
+    <color name="koker_accent">#39FF14</color>
+    <color name="widget_title_text">#C7D2E5</color>
+    <color name="widget_body_text">#F1F5F9</color>
+</resources>

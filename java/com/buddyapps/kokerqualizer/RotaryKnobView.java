@@ -3,13 +3,17 @@ package com.buddyapps.kokerqualizer;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.os.Bundle;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.animation.DecelerateInterpolator;
+
+import java.util.Locale;
 
 public class RotaryKnobView extends View {
     public interface Listener {
@@ -86,6 +90,18 @@ public class RotaryKnobView extends View {
         valuePaint.setColor(UiStyle.TEXT_PRIMARY);
         valuePaint.setTextSize(UiStyle.dpf(context, 12.5f));
         valuePaint.setFakeBoldText(true);
+
+        // A canvas knob draws its own label, so without this TalkBack announces nothing
+        // for the core control of an audio app (audit P3-1).
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        setFocusable(true);
+        updateA11y();
+    }
+
+    /** TalkBack copy for the knob: control name, live value and lock state. */
+    private void updateA11y() {
+        String shown = formatter != null ? formatter.format(value) : String.format(Locale.US, "%+.1f dB", value);
+        setContentDescription(title + ", " + shown + (locked ? ", locked" : ""));
     }
 
     public void configure(String title, float min, float max, float defVal,
@@ -97,6 +113,7 @@ public class RotaryKnobView extends View {
         this.bipolar = bipolar;
         this.formatter = fmt;
         this.listener = listener;
+        updateA11y();
         invalidate();
     }
 
@@ -117,11 +134,13 @@ public class RotaryKnobView extends View {
             knobAnim.setInterpolator(new DecelerateInterpolator(2.0f));
             knobAnim.addUpdateListener(a -> {
                 value = (float) a.getAnimatedValue();
+                updateA11y();
                 invalidate();
             });
             knobAnim.start();
         } else {
             this.value = target;
+            updateA11y();
             invalidate();
         }
     }
@@ -130,6 +149,7 @@ public class RotaryKnobView extends View {
         this.accentColor = accentColor;
         this.enabledVisual = enabledVisual;
         this.locked = locked;
+        updateA11y();
         invalidate();
     }
 
@@ -215,6 +235,46 @@ public class RotaryKnobView extends View {
         String txt = formatter != null ? formatter.format(value) : String.valueOf(Math.round(value));
         valuePaint.setColor(enabledVisual ? UiStyle.TEXT_PRIMARY : UiStyle.TEXT_MUTED);
         canvas.drawText(txt, cx, h - UiStyle.dpf(getContext(), 4f), valuePaint);
+    }
+
+    /**
+     * Exposes the knob as an adjustable control so TalkBack can change it (audit P3-1), not just
+     * read it: class SeekBar plus a float range, which is what accessibility services look for.
+     */
+    @Override
+    public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        info.setClassName("android.widget.SeekBar");
+        info.setRangeInfo(AccessibilityNodeInfo.RangeInfo.obtain(
+                AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_FLOAT, minVal, maxVal, value));
+        if (!locked) {
+            info.addAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+            info.addAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
+        }
+    }
+
+    @Override
+    public boolean performAccessibilityAction(int action, Bundle args) {
+        if (!locked && (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                || action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
+            // One twentieth of the travel per swipe: fine enough for a preamp, fast enough to reach
+            // either end in a reasonable number of gestures.
+            float step = Math.max((maxVal - minVal) / 20f, 0.1f);
+            float next = EqStore.clamp(
+                    value + (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD ? step : -step),
+                    minVal, maxVal);
+            setValue(next);
+            if (listener != null) {
+                listener.onValueChanging(next);
+                listener.onValueFinished(next);
+            }
+            updateA11y();
+            announceForAccessibility(getContentDescription() != null
+                    ? getContentDescription().toString()
+                    : title);
+            return true;
+        }
+        return super.performAccessibilityAction(action, args);
     }
 
     @Override

@@ -217,9 +217,7 @@ class BubblePopupController {
         popPowerBtn = UiStyle.makePill(ctx, "● ON", true, UiStyle.ACCENT_GREEN);
         popPowerBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, ctx);
-            EqStore.Settings s = EqStore.get(ctx).getSettings();
-            s.eqEnabled = !s.eqEnabled;
-            EqStore.get(ctx).save();
+            EqStore.get(ctx).updateSettings(st -> st.eqEnabled = !st.eqEnabled);
             EqService.startOrRefresh(ctx);
             populatePopupContent();
         });
@@ -236,7 +234,7 @@ class BubblePopupController {
         popHwyBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, ctx);
             EqStore.Settings s = EqStore.get(ctx).getSettings();
-            s.highwayBoost = !s.highwayBoost;
+            EqStore.get(ctx).updateSettings(st -> st.highwayBoost = !st.highwayBoost);
             EqStore.get(ctx).save();
             EqService.startOrRefresh(ctx);
             populatePopupContent();

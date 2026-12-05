@@ -2,8 +2,6 @@ package com.buddyapps.kokerqualizer;
 
 import android.content.ComponentName;
 import android.content.Context;
-import android.media.AudioAttributes;
-import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
@@ -185,6 +183,11 @@ public class KokerMediaListenerService extends NotificationListenerService {
         return false;
     }
 
+    /**
+     * Pause every playing media session explicitly (audit P1-2). This used to steal audio
+     * focus for 350 ms to force other apps to pause; that is audio-focus griefing, it made
+     * callers believe an interruption had arrived, and slow apps resumed mid-fade.
+     */
     public static void pauseAllMedia(Context ctx) {
         boolean pausedAnyController = false;
         if (hasMediaAccess(ctx)) {
@@ -215,21 +218,10 @@ public class KokerMediaListenerService extends NotificationListenerService {
             AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
             if (am != null) {
                 if (!pausedAnyController && am.isMusicActive()) {
+                    // No controller paused it, so fall back to a media key. Audio focus is
+                    // deliberately not touched: it is not a pause mechanism.
                     sendTimedMediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PAUSE);
                 }
-                // Briefly claim exclusive audio focus so EVERY playing audio app (Spotify, YouTube, Chrome, podcasts)
-                // pauses immediately even when Notification Access is not granted!
-                AudioFocusRequest afr = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                        .setAudioAttributes(new AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_MEDIA)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                                .build())
-                        .setOnAudioFocusChangeListener(change -> {})
-                        .build();
-                am.requestAudioFocus(afr);
-                MAIN_HANDLER.postDelayed(() -> {
-                    try { am.abandonAudioFocusRequest(afr); } catch (Throwable ignored) {}
-                }, 350);
             }
         } catch (Throwable ignored) {}
     }

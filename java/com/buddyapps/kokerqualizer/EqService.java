@@ -59,8 +59,13 @@ public class EqService extends Service {
         public void run() {
             EqStore store = EqStore.get(EqService.this);
             EqStore.Settings s = store.getSettings();
-            if (!s.perAppAutoSwitch) return; // Zero wakeups when feature is disabled!
-            if (s.eqEnabled && KokerMediaListenerService.hasMediaAccess(EqService.this)) {
+            // Zero wakeups when the feature cannot do anything (audit P2-6).
+            if (!s.perAppAutoSwitch) return;
+            if (!KokerMediaListenerService.hasMediaAccess(EqService.this)) {
+                appPollHandler.postDelayed(this, 15000L);
+                return;
+            }
+            if (s.eqEnabled) {
                 String pkg = KokerMediaListenerService.getActivePlayingPackage(EqService.this);
                 if (pkg != null && !pkg.equals(lastAutoAppPkg)) {
                     lastAutoAppPkg = pkg;
@@ -128,11 +133,12 @@ public class EqService extends Service {
     public static void applyBtRuleDirect(Context ctx, EqStore.BtDeviceRule rule, boolean launchCar) {
         if (rule == null) return;
         EqStore store = EqStore.get(ctx);
-        store.getSettings().eqEnabled = true;
-        if (rule.presetId != null && store.findPreset(rule.presetId) != null) {
-            store.getSettings().activePresetId = rule.presetId;
-        }
-        store.save();
+        final boolean hasRulePreset = rule.presetId != null && store.findPreset(rule.presetId) != null;
+        final String rulePresetId = rule.presetId;
+        store.updateSettings(s -> {
+            s.eqEnabled = true;
+            if (hasRulePreset) s.activePresetId = rulePresetId;
+        });
         EqEngine.get(ctx).setAbFlatCompare(false);
         EqEngine.get(ctx).applyCurrent();
 
@@ -170,6 +176,8 @@ public class EqService extends Service {
         registerDynamicReceivers();
         registerWiredAudioCallback();
         syncAppWatchSchedule();
+        // A countdown that was running when the process died keeps counting (audit P0-3).
+        SleepTimerManager.get(this).restorePendingTimer();
     }
 
     private void registerWiredAudioCallback() {
@@ -228,18 +236,20 @@ public class EqService extends Service {
         if (!s.wiredAutoSwitch) return;
 
         if (nowWired) {
-            if (s.wiredPresetId != null && store.findPreset(s.wiredPresetId) != null) {
-                s.eqEnabled = true;
-                s.activePresetId = s.wiredPresetId;
-                store.save();
+            final String wiredId = s.wiredPresetId;
+            if (wiredId != null && store.findPreset(wiredId) != null) {
+                store.updateSettings(st -> {
+                    st.eqEnabled = true;
+                    st.activePresetId = wiredId;
+                });
                 EqEngine.get(this).setAbFlatCompare(false);
                 EqEngine.get(this).applyCurrent();
                 updateNotificationAndUi();
             }
         } else if (!hasBluetoothOutput(am)) {
             if (s.phonePresetId != null && store.findPreset(s.phonePresetId) != null) {
-                s.activePresetId = s.phonePresetId;
-                store.save();
+                final String phoneId = s.phonePresetId;
+                store.updateSettings(st -> st.activePresetId = phoneId);
                 EqEngine.get(this).setAbFlatCompare(false);
                 EqEngine.get(this).applyCurrent();
                 updateNotificationAndUi();
@@ -336,8 +346,7 @@ public class EqService extends Service {
         String action = intent != null ? intent.getAction() : ACTION_START;
 
         if (ACTION_TOGGLE_POWER.equals(action)) {
-            store.getSettings().eqEnabled = !store.getSettings().eqEnabled;
-            store.save();
+            store.updateSettings(s -> s.eqEnabled = !s.eqEnabled);
             EqEngine.get(this).triggerSmoothRamp();
             EqEngine.get(this).applyCurrent();
         } else if (ACTION_PREV_PRESET.equals(action)) {
@@ -386,8 +395,7 @@ public class EqService extends Service {
 
         applyBtRuleDirect(this, rule, true);
         if (store.getSettings().bubbleAutoOnBt && BubbleOverlayManager.canDraw(this)) {
-            store.getSettings().bubbleEnabled = true;
-            store.save();
+            store.updateSettings(s -> s.bubbleEnabled = true);
         }
         updateNotificationAndUi();
     }
@@ -409,8 +417,7 @@ public class EqService extends Service {
 
         String phoneId = store.getSettings().phonePresetId;
         if (phoneId != null && store.findPreset(phoneId) != null) {
-            store.getSettings().activePresetId = phoneId;
-            store.save();
+            store.updateSettings(s -> s.activePresetId = phoneId);
             EqEngine.get(this).setAbFlatCompare(false);
             EqEngine.get(this).applyCurrent();
             updateNotificationAndUi();
@@ -493,9 +500,9 @@ public class EqService extends Service {
         if (nm != null) {
             NotificationChannel ch = new NotificationChannel(
                     CHANNEL_ID,
-                    "Kokerqualizer Audio Engine",
+                    getString(R.string.channel_name),
                     NotificationManager.IMPORTANCE_LOW);
-            ch.setDescription("Active equalizer controls and background DSP status");
+            ch.setDescription(getString(R.string.channel_description));
             ch.setShowBadge(false);
             nm.createNotificationChannel(ch);
         }
@@ -536,6 +543,9 @@ public class EqService extends Service {
         }
         EqEngine.get(this).stopVisualizer();
         EqEngine.get(this).releaseDsp();
+        // One dispatcher, stopped with the thing that owns it (audit P5-4). KokerWork restarts
+        // lazily if an activity that outlives the service still needs background work.
+        KokerWork.shutdown();
         super.onDestroy();
     }
 

@@ -8,6 +8,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.widget.RemoteViews;
 
+import java.util.HashMap;
+
 /**
  * 1x1 Compact Neon Green Orb Home Widget (#40):
  * Tap to toggle EQ power; displays active status & custom monogram letter.
@@ -15,19 +17,28 @@ import android.widget.RemoteViews;
 public class KokerMiniWidgetProvider extends AppWidgetProvider {
     public static final String ACTION_MINI_TOGGLE = "com.buddyapps.kokerqualizer.MINI_WIDGET_TOGGLE";
 
+    /** Last state actually pushed, per widget instance (audit P5-1). */
+    private static final HashMap<Integer, String> LAST_STATE = new HashMap<>();
+
     public static void updateAll(Context ctx) {
         try {
             AppWidgetManager mgr = AppWidgetManager.getInstance(ctx);
             int[] ids = mgr.getAppWidgetIds(new ComponentName(ctx, KokerMiniWidgetProvider.class));
             if (ids != null && ids.length > 0) {
-                for (int id : ids) updateSingle(ctx, mgr, id);
+                for (int id : ids) updateSingle(ctx, mgr, id, false);
             }
         } catch (Throwable ignored) {}
     }
 
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
-        for (int id : appWidgetIds) updateSingle(context, appWidgetManager, id);
+        for (int id : appWidgetIds) updateSingle(context, appWidgetManager, id, true);
+    }
+
+    @Override
+    public void onDeleted(Context context, int[] appWidgetIds) {
+        for (int id : appWidgetIds) LAST_STATE.remove(id);
+        super.onDeleted(context, appWidgetIds);
     }
 
     @Override
@@ -36,24 +47,29 @@ public class KokerMiniWidgetProvider extends AppWidgetProvider {
         if (intent != null && ACTION_MINI_TOGGLE.equals(intent.getAction())) {
             if (!WidgetActionAuth.isAuthorized(context, intent)) return;
             EqStore store = EqStore.get(context);
-            store.getSettings().eqEnabled = !store.getSettings().eqEnabled;
-            store.save();
+            store.updateSettings(s -> s.eqEnabled = !s.eqEnabled);
             EqService.startOrRefresh(context);
             updateAll(context);
             KokerWidgetProvider.updateAll(context);
         }
     }
 
-    private static void updateSingle(Context ctx, AppWidgetManager mgr, int widgetId) {
+    private static void updateSingle(Context ctx, AppWidgetManager mgr, int widgetId, boolean force) {
         EqStore store = EqStore.get(ctx);
         EqStore.Settings s = store.getSettings();
         boolean on = s.eqEnabled;
-        String letter = EqStore.firstCodePoint(s.orbLetter, "K");
+        String letter = EqStore.firstCodePoint(s.orbLetter, ctx.getString(R.string.widget_mini_letter));
+        int accent = on ? EqStore.DEFAULT_ACCENT : 0xFF1F8F0C;
+
+        String signature = on + "|" + letter + "|" + accent;
+        if (!force && signature.equals(LAST_STATE.get(widgetId))) return;
+        LAST_STATE.put(widgetId, signature);
 
         RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_koker_mini);
         rv.setTextViewText(R.id.mini_letter, letter);
-        rv.setTextColor(R.id.mini_letter, on ? EqStore.DEFAULT_ACCENT : 0xFF1F8F0C);
-        rv.setTextViewText(R.id.mini_state, on ? "ON" : "OFF");
+        rv.setTextColor(R.id.mini_letter, accent);
+        rv.setTextViewText(R.id.mini_state,
+                ctx.getString(on ? R.string.widget_mini_on : R.string.widget_mini_off));
         rv.setTextColor(R.id.mini_state, on ? EqStore.DEFAULT_ACCENT : 0xFF64748B);
 
         Intent i = new Intent(ctx, KokerMiniWidgetProvider.class);

@@ -5,9 +5,35 @@ import android.bluetooth.BluetoothDevice;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.media.audiofx.AudioEffect;
+import android.os.SystemClock;
 
+/**
+ * Exported receiver for platform-protected broadcasts only: boot and the Bluetooth
+ * ACL/A2DP stack. The audio-effect session actions are handled by EqService's runtime
+ * receiver instead, so no app can reach this component to drive session attach/detach or
+ * to inject arbitrary extras (audit P1-1).
+ */
 public class BluetoothAndBootReceiver extends BroadcastReceiver {
+    /**
+     * Audit P1-1: the ACL and A2DP callbacks for one connection arrive as separate broadcasts, and a
+     * hostile app that can reach these protected actions could otherwise start the service in a loop.
+     * The same (action, address) inside this window is treated as one event.
+     */
+    private static final long DEDUPE_WINDOW_MS = 4000L;
+    private static final Object DEDUPE_LOCK = new Object();
+    private static String lastForwardKey = null;
+    private static long lastForwardAt = 0L;
+
+    private static boolean isDuplicate(String key) {
+        long now = SystemClock.elapsedRealtime();
+        synchronized (DEDUPE_LOCK) {
+            if (key.equals(lastForwardKey) && now - lastForwardAt < DEDUPE_WINDOW_MS) return true;
+            lastForwardKey = key;
+            lastForwardAt = now;
+            return false;
+        }
+    }
+
     @Override
     public void onReceive(Context context, Intent intent) {
         if (intent == null || intent.getAction() == null) return;
@@ -18,18 +44,6 @@ public class BluetoothAndBootReceiver extends BroadcastReceiver {
             if (store.getSettings().startOnBoot) {
                 EqService.startOrRefresh(context);
             }
-            return;
-        }
-
-        if (AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION.equals(action)) {
-            int sid = intent.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION, 0);
-            EqEngine.get(context).onExternalSessionOpened(sid);
-            return;
-        }
-
-        if (AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION.equals(action)) {
-            int sid = intent.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION, 0);
-            EqEngine.get(context).onExternalSessionClosed(sid);
             return;
         }
 
@@ -64,6 +78,7 @@ public class BluetoothAndBootReceiver extends BroadcastReceiver {
             return;
         }
         if (address == null || address.isEmpty()) return;
+        if (isDuplicate(serviceAction + "|" + address)) return;
 
         EqStore store = EqStore.get(context);
         EqStore.BtDeviceRule rule = store.findBtRule(address);
@@ -83,8 +98,7 @@ public class BluetoothAndBootReceiver extends BroadcastReceiver {
             } else {
                 String phoneId = store.getSettings().phonePresetId;
                 if (phoneId != null && store.findPreset(phoneId) != null) {
-                    store.getSettings().activePresetId = phoneId;
-                    store.save();
+                    store.updateSettings(s -> s.activePresetId = phoneId);
                     EqEngine.get(context).setAbFlatCompare(false);
                     EqEngine.get(context).applyCurrent();
                     KokerWidgetProvider.updateAll(context);

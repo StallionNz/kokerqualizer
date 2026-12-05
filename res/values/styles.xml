@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Same platform theme as before, but with the app's own window background so the
+         cold start no longer flashes the platform's light background before the deck draws. -->
+    <style name="KokerTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/koker_background</item>
+        <item name="android:colorBackground">@color/koker_background</item>
+        <item name="android:statusBarColor">@color/koker_background</item>
+        <item name="android:navigationBarColor">@color/koker_background</item>
+    </style>
+</resources>

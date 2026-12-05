@@ -4,44 +4,112 @@ import java.util.List;
 
 /**
  * Plain-Java CLI unit test harness for Kokerqualizer core DSP/store/catalog logic.
- * Run via:
- *   mkdir -p /tmp/koker_test && javac --release 8 -classpath "$HOME/android-sdk/android-36/android.jar" \
- *     -d /tmp/koker_test java/com/buddyapps/kokerqualizer/EqStore.java \
+ *
+ * <p>Zero dependencies is a deliberate constraint, so this is not JUnit: named cases are invoked
+ * by a runner that catches per-case exceptions, which keeps one broken case from hiding the rest
+ * (audit P4-3). The exit-code contract is simple and CI depends on it:
+ * <b>exit 0 = every assertion passed, exit 1 = at least one failed or threw.</b>
+ *
+ * <p>Run via:
+ * <pre>
+ *   mkdir -p out/test &amp;&amp; javac --release 8 -Xlint:all \
+ *     -classpath "$HOME/android-sdk/platforms/android-36/android.jar" -d out/test \
+ *     java/com/buddyapps/kokerqualizer/EqStore.java \
+ *     java/com/buddyapps/kokerqualizer/KokerLog.java \
  *     java/com/buddyapps/kokerqualizer/AutoEqCatalog.java \
+ *     java/com/buddyapps/kokerqualizer/MeasurementAnalyzer.java \
  *     java/com/buddyapps/kokerqualizer/YouTubeStore.java \
  *     java/com/buddyapps/kokerqualizer/YouTubePlaylistSync.java \
- *     java/com/buddyapps/kokerqualizer/YouTubePlayerView.java \
- *     tests/android/util/Base64.java tests/KokerUnitTests.java && \
- *     java -cp "/tmp/koker_test:$HOME/android-sdk/android-36/android.jar" com.buddyapps.kokerqualizer.KokerUnitTests
+ *     java/com/buddyapps/kokerqualizer/YouTubeUrls.java \
+ *     java/com/buddyapps/kokerqualizer/KokerWork.java \
+ *     tests/android/util/Base64.java tests/KokerUnitTests.java &amp;&amp; \
+ *     java -cp "out/test:$HOME/android-sdk/platforms/android-36/android.jar" \
+ *     com.buddyapps.kokerqualizer.KokerUnitTests
+ * </pre>
  */
 public class KokerUnitTests {
+    private interface Case {
+        void run() throws Exception;
+    }
+
     private static int passed = 0;
     private static int failed = 0;
+    private static boolean caseFailed = false;
 
     private static void check(String name, boolean cond) {
         if (cond) {
             passed++;
         } else {
+            caseFailed = true;
             failed++;
             System.err.println("FAIL: " + name);
         }
     }
 
-    public static void main(String[] args) throws Exception {
-        // 1. NaN / Infinity / Bounds clamp safety
+    private static void checkClose(String name, float actual, float expected, float tolerance) {
+        check(name + " (got " + actual + ", want " + expected + ")", Math.abs(actual - expected) <= tolerance);
+    }
+
+    private static void runCase(String name, Case c) {
+        caseFailed = false;
+        long start = System.nanoTime();
+        try {
+            c.run();
+        } catch (Throwable t) {
+            if (!caseFailed) {
+                failed++;
+                caseFailed = true;
+            }
+            System.err.println("FAIL: " + name + " threw " + t);
+        }
+        long ms = (System.nanoTime() - start) / 1_000_000L;
+        System.out.println((caseFailed ? "FAIL " : "ok   ") + name + " (" + ms + " ms)");
+    }
+
+    public static void main(String[] args) {
+        runCase("clamp guards NaN, Infinity and bounds", KokerUnitTests::clampGuards);
+        runCase("firstCodePoint keeps surrogate pairs intact", KokerUnitTests::firstCodePointSurrogates);
+        runCase("10/15/5 band resampling invariants", KokerUnitTests::bandResampling);
+        runCase("3-tap Gaussian smoothing", KokerUnitTests::smoothing);
+        runCase("AutoEq catalog caching and immutability", KokerUnitTests::catalog);
+        runCase("KOKER1 share code round-trip", KokerUnitTests::shareCode);
+        runCase("share code rejects invalid input", KokerUnitTests::shareCodeRejectsGarbage);
+        runCase("YouTube playlist and watch URL parsing", KokerUnitTests::youTubeUrls);
+        runCase("preset copy, normalisation and labels", KokerUnitTests::presetCopyAndLabels);
+        runCase("gain curve is flat for a flat preset", KokerUnitTests::flatCurve);
+        runCase("gain curve clamps at +/-18 dB", KokerUnitTests::curveClamp);
+        runCase("gain curve survives NaN and Infinity bands", KokerUnitTests::curveNonFinite);
+        runCase("gain curve applies tilt, loudness and solo", KokerUnitTests::curveTiltLoudnessSolo);
+        runCase("auto-gain trim keys off the peak", KokerUnitTests::autoGainTrim);
+        runCase("fallback band mapping interpolates on a log axis", KokerUnitTests::logInterpolation);
+        runCase("fallback mapping degrades gracefully", KokerUnitTests::interpolationEdgeCases);
+        runCase("measurement FFT and window", KokerUnitTests::measurementFft);
+        runCase("measurement bands and correction curve", KokerUnitTests::measurementCurve);
+        runCase("measurement safety limits and quality flags", KokerUnitTests::measurementLimits);
+
+        System.out.println("KokerUnitTests: " + passed + " assertions passed, " + failed + " failed.");
+        if (failed > 0) System.exit(1);
+    }
+
+    // 1. NaN / Infinity / Bounds clamp safety
+    private static void clampGuards() {
         check("clamp NaN -> 0", EqStore.clamp(Float.NaN, -18f, 18f) == 0f);
         check("clamp +Inf -> 0", EqStore.clamp(Float.POSITIVE_INFINITY, -18f, 18f) == 0f);
         check("clamp -Inf -> 0", EqStore.clamp(Float.NEGATIVE_INFINITY, -18f, 18f) == 0f);
         check("clamp high -> max", EqStore.clamp(42f, -18f, 18f) == 18f);
         check("clamp low -> min", EqStore.clamp(-99f, -18f, 18f) == -18f);
+    }
 
-        // 2. UTF-16 Emoji / Surrogate Pair Monogram safety
+    // 2. UTF-16 Emoji / Surrogate Pair Monogram safety
+    private static void firstCodePointSurrogates() {
         check("firstCodePoint ASCII", "K".equals(EqStore.firstCodePoint("Koker", "K")));
         check("firstCodePoint empty -> fallback", "K".equals(EqStore.firstCodePoint("   ", "K")));
-        String fire = "\uD83D\uDD25"; // 🔥 (2 UTF-16 chars)
+        String fire = "\uD83D\uDD25"; // fire emoji (2 UTF-16 chars)
         check("firstCodePoint emoji intact", fire.equals(EqStore.firstCodePoint(fire + "bass", "K")));
+    }
 
-        // 3. 10-band <-> 15-band & 5-band resampling invariants
+    // 3. 10-band <-> 15-band & 5-band resampling invariants
+    private static void bandResampling() {
         float[] flat10 = new float[]{0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
         float[] flat15 = EqStore.resample10To15(flat10);
         check("resample10To15 length == 15", flat15.length == 15);
@@ -56,24 +124,35 @@ public class KokerUnitTests {
         float[] b5 = EqStore.to5Bands(ramp10);
         check("to5Bands length == 5", b5.length == 5);
         check("to5Bands average", Math.abs(b5[0] - 9f) < 0.01f);
+    }
 
-        // 4. 3-tap Gaussian curve smoothing
+    // 4. 3-tap Gaussian curve smoothing
+    private static void smoothing() {
         EqStore.EqPreset sp = new EqStore.EqPreset();
         sp.bands10 = new float[]{0f, 12f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f};
         sp.bands15 = EqStore.resample10To15(sp.bands10);
         EqStore.smoothBands(sp);
         check("smoothBands softens spike", sp.bands10[1] == 6.0f && sp.bands10[0] == 3.0f && sp.bands10[2] == 3.0f);
+    }
 
-        // 5. Auto-EQ Catalog caching & immutability
+    // 5. Auto-EQ Catalog caching & immutability
+    private static void catalog() {
         List<AutoEqCatalog.DeviceProfile> p1 = AutoEqCatalog.getAllProfiles();
         List<AutoEqCatalog.DeviceProfile> p2 = AutoEqCatalog.getAllProfiles();
         check("AutoEqCatalog cached reference", p1 == p2);
         check("AutoEqCatalog has 15 profiles", p1.size() == 15);
         boolean threwUnmod = false;
-        try { p1.clear(); } catch (UnsupportedOperationException e) { threwUnmod = true; }
+        try {
+            p1.clear();
+        } catch (UnsupportedOperationException e) {
+            threwUnmod = true;
+        }
         check("AutoEqCatalog list unmodifiable", threwUnmod);
+    }
 
-        EqStore.EqPreset sample = p1.get(0).toPreset();
+    // 6. KOKER1: Share Code round-trip encode -> decode
+    private static void shareCode() throws Exception {
+        EqStore.EqPreset sample = AutoEqCatalog.getAllProfiles().get(0).toPreset();
         sample.preampDb = -2.5f;
         sample.subSonicFilter = true;
         sample.analogWarmth = true;
@@ -83,7 +162,6 @@ public class KokerUnitTests {
         sample.bassTiltDb = 3.5f;
         sample.trebleTiltDb = -1.5f;
 
-        // 6. KOKER1: Share Code round-trip encode -> decode
         String code = AutoEqCatalog.encodeShareCode(sample);
         check("share code prefix", code.startsWith("KOKER1:"));
         EqStore.EqPreset decoded = AutoEqCatalog.decodeShareCode("Check out my EQ: " + code + " !");
@@ -93,12 +171,20 @@ public class KokerUnitTests {
         check("share code ceiling round-trip", decoded.limiterCeilingMode == EqStore.LIM_STUDIO);
         check("share code tilt round-trip", Math.abs(decoded.bassTiltDb - 3.5f) < 0.05f && Math.abs(decoded.trebleTiltDb - (-1.5f)) < 0.05f);
         check("share code band0 round-trip", Math.abs(decoded.bands10[0] - sample.bands10[0]) < 0.11f);
+    }
 
+    private static void shareCodeRejectsGarbage() {
         boolean threwBadCode = false;
-        try { AutoEqCatalog.decodeShareCode("not-a-valid-code"); } catch (Exception e) { threwBadCode = true; }
+        try {
+            AutoEqCatalog.decodeShareCode("not-a-valid-code");
+        } catch (Exception e) {
+            threwBadCode = true;
+        }
         check("share code rejects invalid input", threwBadCode);
+    }
 
-        // 7. YouTube playlist ID extraction
+    // 7./8. YouTube playlist ID extraction and player URLs
+    private static void youTubeUrls() {
         check("extract YT playlist URL", "PL1234567890abcdef".equals(
                 YouTubePlaylistSync.extractPlaylistId("https://www.youtube.com/playlist?list=PL1234567890abcdef&si=xyz")));
         check("extract YT Music share text", "OLAK5uy_abc123456789".equals(
@@ -107,22 +193,23 @@ public class KokerUnitTests {
                 YouTubePlaylistSync.extractPlaylistId("PLabcdefghij1234")));
         check("reject garbage playlist ID", YouTubePlaylistSync.extractPlaylistId("hello world") == null);
 
-        // 8. Video-only watch URL keeps the app playlist id out of the player page
-        String withList = YouTubePlayerView.watchUrl("dQw4w9WgXcQ", "PLabcdefghij1234", false);
+        String withList = YouTubeUrls.watchUrl("dQw4w9WgXcQ", "PLabcdefghij1234", false);
         check("watch url keeps list", "https://m.youtube.com/watch?v=dQw4w9WgXcQ&list=PLabcdefghij1234".equals(withList));
-        String videoOnly = YouTubePlayerView.watchUrl("dQw4w9WgXcQ", "PLabcdefghij1234", true);
+        String videoOnly = YouTubeUrls.watchUrl("dQw4w9WgXcQ", "PLabcdefghij1234", true);
         check("watch url video-only omits list", "https://m.youtube.com/watch?v=dQw4w9WgXcQ".equals(videoOnly));
         check("watch url strips junk", "https://m.youtube.com/watch?v=abc_DEF-1".equals(
-                YouTubePlayerView.watchUrl("abc_DEF-1 !@#", "PL x'y", true)));
+                YouTubeUrls.watchUrl("abc_DEF-1 !@#", "PL x'y", true)));
         check("watch url keeps sanitized list", "https://m.youtube.com/watch?v=abc&list=PLxy".equals(
-                YouTubePlayerView.watchUrl("abc", "PL x'y", false)));
+                YouTubeUrls.watchUrl("abc", "PL x'y", false)));
         check("watch url empty video is playlist page",
                 "https://m.youtube.com/playlist?list=PLabcdefghij1234".equals(
-                        YouTubePlayerView.watchUrl("", "PLabcdefghij1234", false)));
+                        YouTubeUrls.watchUrl("", "PLabcdefghij1234", false)));
         check("watch url video-only empty video is blank",
-                "".equals(YouTubePlayerView.watchUrl(null, "PLabcdefghij1234", true)));
+                "".equals(YouTubeUrls.watchUrl(null, "PLabcdefghij1234", true)));
+    }
 
-        // 9. Preset copy purity, band normalization and label defaults
+    // 9. Preset copy purity, band normalization and label defaults
+    private static void presetCopyAndLabels() {
         EqStore.EqPreset srcPreset = new EqStore.EqPreset();
         srcPreset.bands10 = new float[]{1f, 2f, 3f};
         srcPreset.bands15 = null;
@@ -137,8 +224,273 @@ public class KokerUnitTests {
         check("limiter label studio", "-3.0dB Studio".equals(EqStore.limiterCeilingLabel(2)));
         check("unknown bass style falls back", "Tight".equals(EqStore.bassStyleName(99)));
         check("unknown reverb falls back", "Off".equals(EqStore.reverbName(99)));
+    }
 
-        System.out.println("KokerUnitTests: " + passed + " passed, " + failed + " failed.");
-        if (failed > 0) System.exit(1);
+    // 10. Pure gain curve (audit P2-8)
+    private static void flatCurve() {
+        EqStore.EqPreset p = new EqStore.EqPreset();
+        EqStore.Settings s = new EqStore.Settings();
+        float[] g = EqStore.computeEffectiveGains(p, s, EqStore.ISO_CENTERS, 0f, -1, 1);
+        check("flat curve length matches the band layout", g.length == 10);
+        float worst = 0f;
+        for (float v : g) worst = Math.max(worst, Math.abs(v));
+        checkClose("flat curve is silent at every band", worst, 0f, 0.0001f);
+        checkClose("flat curve peak", EqStore.peakGainDb(g), 0f, 0.0001f);
+
+        float[] g15 = EqStore.computeEffectiveGains(p, s, EqStore.PRO15_CENTERS, 0f, -1, 1);
+        check("15-band layout produces 15 gains", g15.length == 15);
+    }
+
+    private static void curveClamp() {
+        EqStore.EqPreset p = new EqStore.EqPreset();
+        EqStore.Settings s = new EqStore.Settings();
+        p.bassBoost = 100f;
+        p.bassStyle = EqStore.BASS_BOOMY;
+        p.bassTiltDb = 6f;      // 62 Hz: +6 dB on top of +10 dB of boom, plus +5.5 dB loudness
+        float[] g = EqStore.computeEffectiveGains(p, s, EqStore.ISO_CENTERS, 1f, -1, 1);
+        boolean within = true;
+        for (float v : g) {
+            if (v > EqStore.MAX_GAIN_DB + 0.0001f || v < -EqStore.MAX_GAIN_DB - 0.0001f) within = false;
+        }
+        check("every band respects the +/-18 dB clamp", within);
+        checkClose("stacked bass boost is clamped, not wrapped", g[1], EqStore.MAX_GAIN_DB, 0.0001f);
+    }
+
+    private static void curveNonFinite() {
+        EqStore.EqPreset p = new EqStore.EqPreset();
+        EqStore.Settings s = new EqStore.Settings();
+        p.bands10[0] = Float.NaN;
+        p.bands10[1] = Float.POSITIVE_INFINITY;
+        p.bands10[2] = Float.NEGATIVE_INFINITY;
+        float[] g = EqStore.computeEffectiveGains(p, s, EqStore.ISO_CENTERS, 0f, -1, 1);
+        check("NaN band becomes 0 dB", g[0] == 0f);
+        check("+Inf band becomes 0 dB", g[1] == 0f);
+        check("-Inf band becomes 0 dB", g[2] == 0f);
+        check("non-finite bands do not become the peak", EqStore.peakGainDb(g) == 0f);
+        check("null preset yields an empty curve", EqStore.computeEffectiveGains(null, s, EqStore.ISO_CENTERS, 0f, -1, 1).length == 0);
+        check("null centres yields an empty curve", EqStore.computeEffectiveGains(p, s, null, 0f, -1, 1).length == 0);
+    }
+
+    private static void curveTiltLoudnessSolo() {
+        EqStore.EqPreset p = new EqStore.EqPreset();
+        EqStore.Settings s = new EqStore.Settings();
+
+        p.bassTiltDb = 6f;
+        float[] tilt = EqStore.computeEffectiveGains(p, s, EqStore.ISO_CENTERS, 0f, -1, 1);
+        checkClose("bass tilt hits the 31 Hz band fully", tilt[0], 6f, 0.0001f);
+        checkClose("bass tilt fades out above 260 Hz", tilt[5], 0f, 0.0001f);
+
+        p.bassTiltDb = 0f;
+        float[] loud = EqStore.computeEffectiveGains(p, s, EqStore.ISO_CENTERS, 1f, -1, 1);
+        checkClose("low-volume loudness lifts the sub band", loud[0], 5.5f, 0.0001f);
+        checkClose("low-volume loudness lifts the air band", loud[9], 3.2f, 0.0001f);
+        checkClose("loudness leaves the midrange alone", loud[5], 0f, 0.0001f);
+
+        float[] solo = EqStore.computeEffectiveGains(p, s, EqStore.ISO_CENTERS, 0f, 3, 1);
+        checkClose("solo keeps the chosen band", solo[3], 0f, 0.0001f);
+        checkClose("solo cuts every other band", solo[0], -16f, 0.0001f);
+        checkClose("solo cuts the band after the window", solo[4], -16f, 0.0001f);
+
+        float[] wideSolo = EqStore.computeEffectiveGains(p, s, EqStore.ISO_CENTERS, 0f, 2, 2);
+        checkClose("wide solo keeps the second band of its window", wideSolo[3], 0f, 0.0001f);
+
+        s.highwayBoost = true;
+        float[] hwy = EqStore.computeEffectiveGains(p, s, EqStore.ISO_CENTERS, 0f, -1, 1);
+        checkClose("highway boost lifts road-noise bands", hwy[0], 3.5f, 0.0001f);
+    }
+
+    private static void autoGainTrim() {
+        checkClose("no trim below the threshold", EqStore.autoGainCompDb(0f), 0f, 0.0001f);
+        checkClose("no trim exactly at the threshold", EqStore.autoGainCompDb(1.5f), 0f, 0.0001f);
+        checkClose("0.55 dB of trim per dB of excess", EqStore.autoGainCompDb(11.5f), -5.5f, 0.0001f);
+        checkClose("trim is capped at 12 dB", EqStore.autoGainCompDb(40f), -12f, 0.0001f);
+        checkClose("NaN peak means no trim", EqStore.autoGainCompDb(Float.NaN), 0f, 0.0001f);
+        checkClose("Infinity peak means no trim", EqStore.autoGainCompDb(Float.POSITIVE_INFINITY), 0f, 0.0001f);
+    }
+
+    // 11. Fallback band mapping (audit P2-7)
+    private static void logInterpolation() {
+        // ISO 10-band curve: 500 Hz = 0 dB, 1 kHz = +8 dB.
+        float[] curve = new float[10];
+        curve[5] = 8f;
+        float midpoint = (float) Math.sqrt(500.0 * 1000.0); // 707 Hz is halfway on a log axis
+        checkClose("log midpoint interpolates halfway", EqStore.interpolateGainAt(curve, EqStore.ISO_CENTERS, midpoint), 4f, 0.05f);
+        checkClose("known centre returns its own gain", EqStore.interpolateGainAt(curve, EqStore.ISO_CENTERS, 1000f), 8f, 0.0001f);
+        checkClose("below the first band clamps to the first gain", EqStore.interpolateGainAt(curve, EqStore.ISO_CENTERS, 20f), curve[0], 0.0001f);
+        checkClose("above the last band clamps to the last gain", EqStore.interpolateGainAt(curve, EqStore.ISO_CENTERS, 20000f), curve[9], 0.0001f);
+        check("interpolated values never exceed the clamp",
+                Math.abs(EqStore.interpolateGainAt(new float[]{40f, 40f, 40f, 40f, 40f, 40f, 40f, 40f, 40f, 40f},
+                        EqStore.ISO_CENTERS, 700f)) <= EqStore.MAX_GAIN_DB);
+
+        // A 5-band HAL must see a smooth slope, not nearest-neighbour stair-steps.
+        float[] ramp = new float[]{10f, 8f, 6f, 4f, 2f, 0f, -2f, -4f, -6f, -8f};
+        int[] hal5 = new int[]{45, 180, 750, 3000, 12000};
+        float[] mapped = EqStore.resampleGains(ramp, EqStore.ISO_CENTERS, hal5);
+        check("resampleGains matches the target band count", mapped.length == 5);
+        // 45 Hz sits between the 31 Hz (+10) and 62 Hz (+8) bands, so it must land inside that span.
+        check("5-band mapping keeps the first endpoint in range", mapped[0] <= 10f && mapped[0] >= 8f);
+        // 12 kHz sits between 8 kHz (-6) and 16 kHz (-8).
+        check("5-band mapping keeps the last endpoint in range", mapped[4] <= -6f && mapped[4] >= -8f);
+        boolean monotonic = true;
+        for (int i = 1; i < mapped.length; i++) {
+            if (mapped[i] > mapped[i - 1] + 0.001f) monotonic = false;
+        }
+        check("5-band mapping stays monotonic", monotonic);
+        // The old nearest-band code snapped 750 Hz to the 500 Hz band (2 dB) or the 1 kHz band.
+        // Interpolation must land strictly between its neighbours.
+        check("750 Hz lands between 500 Hz and 1 kHz", mapped[2] < 2f && mapped[2] > 0f);
+    }
+
+    private static void interpolationEdgeCases() {
+        check("null curve maps to silence", EqStore.interpolateGainAt(null, EqStore.ISO_CENTERS, 1000f) == 0f);
+        check("null centres maps to silence", EqStore.interpolateGainAt(new float[]{1f}, null, 1000f) == 0f);
+        check("empty curve maps to silence", EqStore.interpolateGainAt(new float[0], new float[0], 1000f) == 0f);
+        check("single band maps to that band", EqStore.interpolateGainAt(new float[]{7f}, new float[]{1000f}, 100f) == 7f);
+        check("NaN frequency maps to silence", EqStore.interpolateGainAt(new float[]{7f, 3f}, new float[]{100f, 1000f}, Float.NaN) == 0f);
+        check("zero frequency uses the 1 Hz floor", EqStore.interpolateGainAt(new float[]{7f, 3f}, new float[]{100f, 1000f}, 0f) == 7f);
+        check("null target layout yields an empty array", EqStore.resampleGains(new float[]{1f}, EqStore.ISO_CENTERS, null).length == 0);
+        check("empty target layout yields an empty array", EqStore.resampleGains(new float[]{1f}, EqStore.ISO_CENTERS, new int[0]).length == 0);
+        float[] silent = EqStore.resampleGains(null, EqStore.ISO_CENTERS, new int[]{100, 1000});
+        check("null curve resamples to zeros", silent.length == 2 && silent[0] == 0f && silent[1] == 0f);
+    }
+
+    // 17. Mic measurement assistant: FFT, band power, safe correction, limits
+    private static void measurementFft() {
+        float[] re = new float[8];
+        float[] im = new float[8];
+        re[0] = 1f;
+        MeasurementAnalyzer.fft(re, im);
+        boolean flat = true;
+        for (int i = 0; i < 8; i++) {
+            if (Math.abs(re[i] - 1f) > 0.001f || Math.abs(im[i]) > 0.001f) flat = false;
+        }
+        check("FFT of an impulse is flat", flat);
+
+        int n = MeasurementAnalyzer.FFT_SIZE;
+        float[] sine = new float[n];
+        for (int i = 0; i < n; i++) sine[i] = (float) Math.sin(2.0 * Math.PI * 128.0 * i / n);
+        float[] spec = MeasurementAnalyzer.powerSpectrum(sine, 0, n);
+        check("power spectrum keeps n/2+1 bins", spec.length == n / 2 + 1);
+        int peak = 0;
+        for (int i = 1; i < spec.length; i++) if (spec[i] > spec[peak]) peak = i;
+        check("a pure tone peaks at its own bin", Math.abs(peak - 128) <= 1);
+        check("Hann window leaves a full-scale tone below unity power", spec[peak] > 0.1f && spec[peak] < 0.5f);
+        check("silence measures as silence", MeasurementAnalyzer.powerSpectrum(new float[n], 0, n)[10] == 0f);
+        check("short buffers are zero-padded instead of read past the end",
+                MeasurementAnalyzer.powerSpectrum(new float[]{1f}, 0, n).length == n / 2 + 1);
+        check("non-power-of-two lengths yield no spectrum",
+                MeasurementAnalyzer.powerSpectrum(sine, 0, 1000).length == 0);
+
+        MeasurementAnalyzer.PinkNoise gen = new MeasurementAnalyzer.PinkNoise(42L);
+        boolean bounded = true;
+        for (int i = 0; i < 4096; i++) {
+            float v = gen.next();
+            if (Float.isNaN(v) || v < -1f || v > 1f) bounded = false;
+        }
+        check("pink noise stays inside -1..1 with no NaN", bounded);
+    }
+
+    private static void measurementCurve() {
+        final int rate = 48000;
+        float[] centers = EqStore.ISO_CENTERS;
+        float[] power = new float[centers.length];
+        java.util.Arrays.fill(power, 1e-3f);
+        float[][] flat = frames(bandSpectrum(centers, rate, power), 10);
+        MeasurementAnalyzer.Result flatResult = MeasurementAnalyzer.analyze(flat, rate, centers, 0f);
+        check("a flat response is usable", flatResult.usable);
+        check("a flat response normalises to 0 dB", Math.abs(MeasurementAnalyzer.mean(flatResult.measuredDb)) < 0.01f);
+        boolean noCorrection = true;
+        for (float g : flatResult.suggestedDb) if (Math.abs(g) > 0.001f) noCorrection = false;
+        check("a flat response suggests no correction", noCorrection);
+
+        float[] dipped = power.clone();
+        dipped[5] = 1e-4f; // 1 kHz, 10 dB down
+        MeasurementAnalyzer.Result dip = MeasurementAnalyzer.analyze(
+                frames(bandSpectrum(centers, rate, dipped), 10), rate, centers, 0f);
+        check("a dip reads below its neighbours", dip.measuredDb[5] < dip.measuredDb[4] - 5f);
+        check("a dip suggests a boost by default", dip.suggestedDb[5] > 1f);
+        check("sub-bass is outside the trust window", dip.suggestedDb[0] == 0f);
+        check("air band is outside the trust window", dip.suggestedDb[centers.length - 1] == 0f);
+
+        float[] cuts = MeasurementAnalyzer.safeCorrection(dip.measuredDb, centers, true,
+                MeasurementAnalyzer.MAX_BAND_DB, MeasurementAnalyzer.MAX_TOTAL_BOOST_DB);
+        boolean noBoost = true;
+        for (float g : cuts) if (g > 0f) noBoost = false;
+        check("cut-only mode never boosts", noBoost);
+        check("cut-only mode drops the dip correction", cuts[5] == 0f);
+
+        checkClose("gains interpolate halfway on a log axis",
+                MeasurementAnalyzer.gainsAt(new float[]{500f, 1000f}, new float[]{0f, 6f},
+                        (float) Math.sqrt(500.0 * 1000.0)), 3f, 0.05f);
+    }
+
+    private static void measurementLimits() {
+        final int rate = 48000;
+        float[] centers = EqStore.ISO_CENTERS;
+        float[] quiet = new float[centers.length];
+        java.util.Arrays.fill(quiet, 1e-12f);
+        MeasurementAnalyzer.Result tooQuiet = MeasurementAnalyzer.analyze(
+                frames(bandSpectrum(centers, rate, quiet), 10), rate, centers, 0f);
+        check("silent capture is flagged", tooQuiet.levelTooLow);
+        check("silent capture is not usable", !tooQuiet.usable);
+        check("silent capture reports the quiet quality",
+                tooQuiet.quality() == MeasurementAnalyzer.QUALITY_TOO_QUIET);
+        boolean zeroed = true;
+        for (float g : tooQuiet.suggestedDb) if (g != 0f) zeroed = false;
+        check("an unusable capture suggests nothing", zeroed);
+
+        float[] normal = new float[centers.length];
+        java.util.Arrays.fill(normal, 1e-3f);
+        float[][] spectra = frames(bandSpectrum(centers, rate, normal), 10);
+        MeasurementAnalyzer.Result clipped = MeasurementAnalyzer.analyze(spectra, rate, centers, 0.05f);
+        check("clipping is reported without discarding the result",
+                clipped.quality() == MeasurementAnalyzer.QUALITY_CLIPPED && clipped.usable);
+        check("a single frame is not enough",
+                MeasurementAnalyzer.analyze(frames(bandSpectrum(centers, rate, normal), 1),
+                        rate, centers, 0f).quality() == MeasurementAnalyzer.QUALITY_SHORT);
+        check("null spectra are unusable",
+                !MeasurementAnalyzer.analyze(null, rate, centers, 0f).usable);
+        check("null centres yield empty arrays",
+                MeasurementAnalyzer.analyze(spectra, rate, null, 0f).measuredDb.length == 0);
+
+        float[] hot = new float[centers.length];
+        java.util.Arrays.fill(hot, -10f);
+        float[] gains = MeasurementAnalyzer.safeCorrection(hot, centers, false,
+                MeasurementAnalyzer.MAX_BAND_DB, MeasurementAnalyzer.MAX_TOTAL_BOOST_DB);
+        float sum = 0f;
+        boolean withinCap = true;
+        for (float g : gains) {
+            if (g > 0f) sum += g;
+            if (g > MeasurementAnalyzer.MAX_BAND_DB + 0.001f) withinCap = false;
+        }
+        check("per-band correction respects the cap", withinCap);
+        check("total boost respects the budget", sum <= MeasurementAnalyzer.MAX_TOTAL_BOOST_DB + 0.001f);
+        check("outside the trust window nothing is applied",
+                gains[0] == 0f && gains[gains.length - 1] == 0f);
+        check("a null measured response yields zeros",
+                MeasurementAnalyzer.safeCorrection(null, centers, false, 6f, 6f)[3] == 0f);
+        check("unknown gain lookups are silent",
+                MeasurementAnalyzer.gainsAt(null, null, 1000f) == 0f
+                        && MeasurementAnalyzer.gainsAt(new float[]{100f, 200f}, new float[]{1f}, 50f) == 1f);
+    }
+
+    private static float[][] frames(float[] spectrum, int count) {
+        float[][] out = new float[Math.max(0, count)][];
+        for (int i = 0; i < out.length; i++) out[i] = spectrum;
+        return out;
+    }
+
+    /** Fills each one-third-octave window with the requested power, so analysis can be predicted. */
+    private static float[] bandSpectrum(float[] centers, int sampleRate, float[] powerPerBand) {
+        int n = MeasurementAnalyzer.FFT_SIZE;
+        float[] spec = new float[n / 2 + 1];
+        for (int i = 0; i < centers.length && i < powerPerBand.length; i++) {
+            int b0 = (int) Math.floor(centers[i] * 0.8908987 * n / sampleRate);
+            int b1 = (int) Math.ceil(centers[i] * 1.1224620 * n / sampleRate);
+            for (int b = Math.max(0, b0); b <= Math.min(spec.length - 1, b1); b++) {
+                spec[b] = Math.max(spec[b], powerPerBand[i]);
+            }
+        }
+        return spec;
     }
 }

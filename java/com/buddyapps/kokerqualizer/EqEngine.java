@@ -10,11 +10,9 @@ import android.media.audiofx.Equalizer;
 import android.media.audiofx.PresetReverb;
 import android.media.audiofx.Virtualizer;
 import android.media.audiofx.Visualizer;
+import android.os.PowerManager;
 import android.os.Handler;
 import android.os.Looper;
-import android.util.Log;
-
-import java.util.Arrays;
 
 public class EqEngine {
     private static final String TAG = "KokerEqEngine";
@@ -52,6 +50,8 @@ public class EqEngine {
     private final Handler rampHandler = new Handler(Looper.getMainLooper());
     private int rampStepsLeft = 0;
     private boolean visualizerListening = false;
+    /** Audit P2-5: capture is only allowed while the spectrum is on screen and the screen is on. */
+    private volatile boolean vizPaused = false;
 
     private String statusText = "Initializing...";
     private boolean engineActive = false;
@@ -95,6 +95,31 @@ public class EqEngine {
         else stopVisualizer();
     }
 
+    /**
+     * Pause or resume capture without dropping the listener (audit P2-5). The deck pauses while the
+     * spectrum is hidden (Zen mode, an open sub-panel); resuming restarts capture only when a
+     * listener is still attached, so the app never listens to output nobody is watching.
+     */
+    public synchronized void setVisualizerPaused(boolean paused) {
+        if (vizPaused == paused) return;
+        vizPaused = paused;
+        if (paused) stopVisualizer();
+        else if (vizListener != null) startVisualizerIfPermitted();
+    }
+
+    public boolean isVisualizerPaused() {
+        return vizPaused;
+    }
+
+    private boolean isScreenInteractive() {
+        try {
+            PowerManager pm = (PowerManager) appCtx.getSystemService(Context.POWER_SERVICE);
+            return pm == null || pm.isInteractive();
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
     public synchronized void setAbFlatCompare(boolean flat) {
         this.abFlatCompare = flat;
         this.compareMode = flat ? 1 : 0;
@@ -104,8 +129,8 @@ public class EqEngine {
 
     public synchronized void cycleCompareMode() {
         EqStore store = EqStore.get(appCtx);
-        String bId = store.getSettings().comparePresetId;
-        boolean hasB = bId != null && store.findPreset(bId) != null && !bId.equals(store.getSettings().activePresetId);
+        String bId = store.getSettingsSnapshot().comparePresetId;
+        boolean hasB = bId != null && store.findPreset(bId) != null && !bId.equals(store.getSettingsSnapshot().activePresetId);
         if (compareMode == 0) {
             compareMode = 1;
             abFlatCompare = true;
@@ -132,6 +157,8 @@ public class EqEngine {
     }
     public synchronized int getSoloBandIndex() { return soloBandIndex; }
     public synchronized void setSleepFadeDb(float db) { this.sleepFadeDb = EqStore.clamp(db, -36f, 0f); }
+
+    public synchronized float getSleepFadeDb() { return sleepFadeDb; }
     public float getLiveBassEnergy() { return smoothBassEnergy; }
     public float getLastPeakDbfs() { return lastPeakDbfs; }
     public int getClipCount() { return clipCount; }
@@ -149,7 +176,7 @@ public class EqEngine {
     }
 
     public synchronized void triggerSmoothRamp() {
-        EqStore.Settings s = EqStore.get(appCtx).getSettings();
+        EqStore.Settings s = EqStore.get(appCtx).getSettingsSnapshot();
         if (!s.eqEnabled || !s.smoothGainRamp) {
             rampHandler.removeCallbacksAndMessages(null);
             rampStepsLeft = 0;
@@ -212,7 +239,7 @@ public class EqEngine {
     public synchronized void onExternalSessionOpened(int sessionId) {
         if (sessionId <= 0) return;
         lastOpenedMediaSession = sessionId;
-        EqStore.Settings s = EqStore.get(appCtx).getSettings();
+        EqStore.Settings s = EqStore.get(appCtx).getSettingsSnapshot();
         if (s.hookMode == EqStore.HOOK_DUAL || s.hookMode == EqStore.HOOK_SESSION) {
             rebuildIfNeeded(true);
             applyCurrent();
@@ -222,7 +249,7 @@ public class EqEngine {
     public synchronized void onExternalSessionClosed(int sessionId) {
         if (sessionId == lastOpenedMediaSession) {
             lastOpenedMediaSession = 0;
-            EqStore.Settings s = EqStore.get(appCtx).getSettings();
+            EqStore.Settings s = EqStore.get(appCtx).getSettingsSnapshot();
             if (s.hookMode == EqStore.HOOK_DUAL || s.hookMode == EqStore.HOOK_SESSION) {
                 rebuildIfNeeded(true);
                 applyCurrent();
@@ -231,7 +258,7 @@ public class EqEngine {
     }
 
     private int chooseTargetSession() {
-        EqStore.Settings s = EqStore.get(appCtx).getSettings();
+        EqStore.Settings s = EqStore.get(appCtx).getSettingsSnapshot();
         if (s.hookMode == EqStore.HOOK_GLOBAL) return 0;
         if (s.hookMode == EqStore.HOOK_SESSION) return lastOpenedMediaSession;
         return lastOpenedMediaSession > 0 ? lastOpenedMediaSession : 0;
@@ -240,7 +267,7 @@ public class EqEngine {
     private EqStore.EqPreset getEffectivePreset(EqStore store) {
         EqStore.EqPreset p = store.getActivePreset();
         if (compareMode == 2) {
-            String bId = store.getSettings().comparePresetId;
+            String bId = store.getSettingsSnapshot().comparePresetId;
             if (bId != null) {
                 EqStore.EqPreset alt = store.findPreset(bId);
                 if (alt != null) return alt;
@@ -252,7 +279,7 @@ public class EqEngine {
 
     public synchronized void rebuildIfNeeded(boolean force) {
         EqStore store = EqStore.get(appCtx);
-        EqStore.Settings s = store.getSettings();
+        EqStore.Settings s = store.getSettingsSnapshot();
         EqStore.EqPreset p = getEffectivePreset(store);
         if (p == null) return;
         int targetSession = chooseTargetSession();
@@ -290,8 +317,8 @@ public class EqEngine {
 
         if (!dpOk) initFallbackEqualizer(activeSessionId);
 
-        try { bassBoostFx = new BassBoost(0, activeSessionId); } catch (Throwable t) { bassBoostFx = null; }
-        try { virtualizerFx = new Virtualizer(0, activeSessionId); } catch (Throwable t) { virtualizerFx = null; }
+        try { bassBoostFx = new BassBoost(0, activeSessionId); } catch (Throwable t) { bassBoostFx = null; KokerLog.w(TAG, "BassBoost unavailable", t); }
+        try { virtualizerFx = new Virtualizer(0, activeSessionId); } catch (Throwable t) { virtualizerFx = null; KokerLog.w(TAG, "Virtualizer unavailable", t); }
         reverbFx = null; // Lazily created only when acoustic reverb is actually enabled!
 
         if (vizListener != null) startVisualizerIfPermitted();
@@ -373,7 +400,7 @@ public class EqEngine {
             dp.setEnabled(true);
             return true;
         } catch (Throwable t) {
-            Log.w(TAG, "DynamicsProcessing (bands=" + bandCount + ", mbc=" + enableMbc + ") failed: " + t.getMessage());
+            KokerLog.w(TAG, "DynamicsProcessing init failed (bands=" + bandCount + ", mbc=" + enableMbc + ")", t);
             dp = null;
             return false;
         }
@@ -385,6 +412,7 @@ public class EqEngine {
             fallbackEq.setEnabled(true);
         } catch (Throwable t) {
             fallbackEq = null;
+            KokerLog.w(TAG, "Platform Equalizer fallback unavailable", t);
         }
     }
 
@@ -413,7 +441,7 @@ public class EqEngine {
 
     public synchronized void applyCurrent() {
         EqStore store = EqStore.get(appCtx);
-        EqStore.Settings s = store.getSettings();
+        EqStore.Settings s = store.getSettingsSnapshot();
         EqStore.EqPreset p = store.getActivePreset();
         if (p == null) return;
 
@@ -452,123 +480,22 @@ public class EqEngine {
         if (p == null) return;
 
         int bc = currentDpBandCount;
-        EqStore.ensureBandArrays(p);
-        float[] effective = (bc == 15) ? Arrays.copyOf(p.bands15, 15) : Arrays.copyOf(p.bands10, 10);
         float[] centers = (bc == 15)
                 ? EqStore.PRO15_CENTERS
                 : (p.carSubMode ? EqStore.SUB_CENTERS : EqStore.ISO_CENTERS);
 
-        // #9 Quick Bass & Treble Macro Tilt sliders
-        if (Math.abs(p.bassTiltDb) > 0.05f || Math.abs(p.trebleTiltDb) > 0.05f) {
-            for (int i = 0; i < bc; i++) {
-                float hz = centers[i];
-                if (hz <= 260f && Math.abs(p.bassTiltDb) > 0.05f) {
-                    float w = hz <= 80f ? 1.0f : (hz <= 160f ? 0.72f : 0.40f);
-                    effective[i] += p.bassTiltDb * w;
-                }
-                if (hz >= 2400f && Math.abs(p.trebleTiltDb) > 0.05f) {
-                    float w = hz >= 8000f ? 1.0f : (hz >= 4000f ? 0.75f : 0.42f);
-                    effective[i] += p.trebleTiltDb * w;
-                }
-            }
-        }
-
-        // #1 Sub-Sonic High-Pass Rumble Filter (cuts 20-35 Hz door rattle cleanly!)
-        if (p.subSonicFilter) {
-            for (int i = 0; i < bc; i++) {
-                float hz = centers[i];
-                if (hz <= 32f) effective[i] -= 12.0f;
-                else if (hz <= 45f) effective[i] -= 4.0f;
-            }
-        }
-
-        // #2 Analog Warmth / Soft-Clip Exciter curve
-        if (p.analogWarmth) {
-            for (int i = 0; i < bc; i++) {
-                float hz = centers[i];
-                if (hz >= 80f && hz <= 260f) effective[i] += 2.2f;
-                else if (hz >= 3000f && hz <= 6500f) effective[i] += 1.0f;
-                else if (hz >= 12000f) effective[i] -= 1.2f;
-            }
-        }
-
-        // #6 Late-Night Whisper Boost (lifts dialogue clarity & tames boom)
-        if (p.nightWhisper) {
-            for (int i = 0; i < bc; i++) {
-                float hz = centers[i];
-                if (hz <= 65f) effective[i] -= 5.0f;
-                else if (hz >= 900f && hz <= 4200f) effective[i] += 4.2f;
-            }
-        }
-
-        // #19 Per-Band Solo Audition (isolates chosen band while cutting neighbors)
-        if (soloBandIndex >= 0 && soloBandIndex < bc) {
-            int soloEnd = Math.min(bc, soloBandIndex + Math.max(1, soloSpan));
-            for (int i = 0; i < bc; i++) {
-                if (i < soloBandIndex || i >= soloEnd) effective[i] = -16.0f;
-            }
-        }
-
-        // Bass Boost character shaping by real Hz frequency (works seamlessly for both 10 & 15 bands!)
-        float bassFrac = p.bassBoost / 100f;
-        if (bassFrac > 0.001f) {
-            for (int i = 0; i < bc; i++) {
-                float hz = centers[i];
-                if (p.bassStyle == EqStore.BASS_TIGHT) {
-                    if (hz <= 45f) effective[i] += bassFrac * 4.0f;
-                    else if (hz <= 90f) effective[i] += bassFrac * 7.5f;
-                    else if (hz <= 170f) effective[i] += bassFrac * 4.0f;
-                } else if (p.bassStyle == EqStore.BASS_DEEP) {
-                    if (hz <= 45f) effective[i] += bassFrac * 9.5f;
-                    else if (hz <= 90f) effective[i] += bassFrac * 7.5f;
-                    else if (hz <= 150f) effective[i] += bassFrac * 3.5f;
-                } else { // BOOMY
-                    if (hz <= 45f) effective[i] += bassFrac * 8.5f;
-                    else if (hz <= 100f) effective[i] += bassFrac * 10.0f;
-                    else if (hz <= 180f) effective[i] += bassFrac * 7.0f;
-                    else if (hz <= 280f) effective[i] += bassFrac * 3.0f;
-                }
-            }
-        }
-
-        // Volume-Aware Auto-Loudness (Fletcher-Munson contour: fuller bass & sparkle at low volume)
+        // The loudness weight is the only part of the curve that needs live Android state;
+        // the arithmetic itself is pure and unit-tested in EqStore (audit P2-8).
         float loudStrength = s.autoLoudness ? computeAutoLoudnessStrength() : 0f;
         lastLoudnessBoostDb = loudStrength * 5.5f;
-        if (loudStrength > 0.02f) {
-            for (int i = 0; i < bc; i++) {
-                float hz = centers[i];
-                if (hz <= 70f) effective[i] += loudStrength * 5.5f;
-                else if (hz <= 140f) effective[i] += loudStrength * 3.2f;
-                else if (hz >= 8000f) effective[i] += loudStrength * 3.2f;
-                else if (hz >= 4000f) effective[i] += loudStrength * 1.6f;
-            }
-        }
+        float[] effective = EqStore.computeEffectiveGains(p, s, centers, loudStrength, soloBandIndex, soloSpan);
 
-        // Highway Road-Noise Compensation
-        if (s.highwayBoost) {
-            for (int i = 0; i < bc; i++) {
-                float hz = centers[i];
-                if (hz <= 90f) effective[i] += 3.5f;
-                else if (hz <= 180f) effective[i] += 1.5f;
-                else if (hz >= 1000f && hz <= 4500f) effective[i] += 2.4f;
-                else if (hz >= 6000f && hz <= 12000f) effective[i] += 1.5f;
-            }
-        }
-
-        float maxPeak = 0f;
-        for (int i = 0; i < bc; i++) {
-            effective[i] = EqStore.clamp(effective[i], -EqStore.MAX_GAIN_DB, EqStore.MAX_GAIN_DB);
-            if (effective[i] > maxPeak) maxPeak = effective[i];
-        }
+        float maxPeak = EqStore.peakGainDb(effective);
         lastPeakBoostDb = maxPeak;
-
-        float autoCompDb = 0f;
-        if (s.autoGain && maxPeak > 1.5f) {
-            autoCompDb = -Math.min(12.0f, (maxPeak - 1.5f) * 0.55f);
-        }
+        float autoCompDb = s.autoGain ? EqStore.autoGainCompDb(maxPeak) : 0f;
         lastAutoGainDb = autoCompDb;
 
-        // Stereo L/R Balance (centered cleanly when Mono Speaker mode is active)
+        // Stereo L/R Balance (centered cleanly when the Center / single-speaker mode is active)
         float leftBalDb = 0f;
         float rightBalDb = 0f;
         if (!s.monoAudio) {
@@ -644,21 +571,30 @@ public class EqEngine {
                     dp.setLimiterByChannelIndex(ch, lim);
                 }
             } catch (Throwable t) {
-                Log.w(TAG, "DP apply error: " + t.getMessage());
+                KokerLog.w(TAG, "DynamicsProcessing apply failed", t);
             }
         } else if (fallbackEq != null) {
             try {
                 fallbackEq.setEnabled(true);
                 short numBands = fallbackEq.getNumberOfBands();
                 short[] range = fallbackEq.getBandLevelRange();
-                for (short b = 0; b < numBands; b++) {
-                    int idx = Math.min(bc - 1, (b * bc) / Math.max(1, numBands));
-                    int mb = (int) (effective[idx] * 100f);
-                    short level = (short) Math.max(range[0], Math.min(range[1], mb));
-                    fallbackEq.setBandLevel(b, level);
+                if (numBands > 0 && range != null && range.length >= 2) {
+                    // Map the authored curve onto whatever band layout the HAL exposes by
+                    // interpolating on a log axis, instead of stair-stepping to the nearest
+                    // band (audit P2-7). getCenterFreq() reports milliHertz.
+                    int[] targetHz = new int[numBands];
+                    for (short b = 0; b < numBands; b++) {
+                        targetHz[b] = Math.max(1, fallbackEq.getCenterFreq(b) / 1000);
+                    }
+                    float[] mapped = EqStore.resampleGains(effective, centers, targetHz);
+                    for (short b = 0; b < numBands; b++) {
+                        int mb = Math.round(mapped[b] * 100f);
+                        short level = (short) Math.max(range[0], Math.min(range[1], mb));
+                        fallbackEq.setBandLevel(b, level);
+                    }
                 }
             } catch (Throwable t) {
-                Log.w(TAG, "Fallback EQ apply error: " + t.getMessage());
+                KokerLog.w(TAG, "Fallback equalizer apply failed", t);
             }
         }
 
@@ -671,12 +607,14 @@ public class EqEngine {
                     short strength = (short) Math.min(1000, Math.round(p.bassBoost * scale));
                     bassBoostFx.setStrength(strength);
                 }
-            } catch (Throwable ignored) {}
+            } catch (Throwable t) {
+                KokerLog.w(TAG, "BassBoost apply failed", t);
+            }
         }
 
         if (virtualizerFx != null) {
             try {
-                // Disable stereo widening in Mono Speaker mode; gently blend stereo in Headphone Crossfeed (#5)
+                // Disable stereo widening in Center mode; gently blend stereo in Headphone Crossfeed (#5)
                 boolean useVirt = !s.monoAudio && (p.virtualizer > 2f || p.crossfeed);
                 virtualizerFx.setEnabled(useVirt);
                 if (useVirt) {
@@ -684,7 +622,9 @@ public class EqEngine {
                     short strength = (short) Math.min(1000, Math.round(effVirt * 10f));
                     virtualizerFx.setStrength(strength);
                 }
-            } catch (Throwable ignored) {}
+            } catch (Throwable t) {
+                KokerLog.w(TAG, "Virtualizer apply failed", t);
+            }
         }
 
         boolean useRev = p.reverbMode != EqStore.REVERB_OFF;
@@ -701,7 +641,9 @@ public class EqEngine {
                     else if (p.reverbMode == EqStore.REVERB_CAR) preset = PresetReverb.PRESET_MEDIUMROOM;
                     reverbFx.setPreset(preset);
                     reverbFx.setEnabled(true);
-                } catch (Throwable ignored) {}
+                } catch (Throwable t) {
+                    KokerLog.w(TAG, "Reverb apply failed", t);
+                }
             }
         } else if (reverbFx != null) {
             try { reverbFx.setEnabled(false); } catch (Throwable ignored) {}
@@ -712,7 +654,7 @@ public class EqEngine {
         String modeTag = activeSessionId > 0 ? ("S#" + activeSessionId) : "Global";
         String bandTag = (bc == 15) ? "15B" : "10B";
         String engineTag = (dp != null) ? (mbcSupported ? (bandTag + "+MBC") : bandTag) : "EQ";
-        String extraTag = compareMode == 2 ? " • SLOT B" : (s.highwayBoost ? " • HWY" : (s.monoAudio ? " • MONO" : ""));
+        String extraTag = compareMode == 2 ? " • SLOT B" : (s.highwayBoost ? " • HWY" : (s.monoAudio ? " • CENTER" : ""));
         updateStatus(engineTag + " • " + modeTag + extraTag, true);
     }
 
@@ -748,6 +690,7 @@ public class EqEngine {
 
     public synchronized void startVisualizerIfPermitted() {
         if (visualizerListening && visualizer != null && visualizerSessionId == activeSessionId) return;
+        if (vizPaused || !isScreenInteractive()) return;
         if (appCtx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
             return;
@@ -775,7 +718,7 @@ public class EqEngine {
             visualizer.setEnabled(true);
             visualizerListening = true;
         } catch (Throwable t) {
-            Log.w(TAG, "Visualizer init failed: " + t.getMessage());
+            KokerLog.w(TAG, "Visualizer unavailable", t);
             stopVisualizer();
         }
     }
@@ -800,7 +743,7 @@ public class EqEngine {
         float rmsL = (float) Math.sqrt(sumSqL / Math.max(1, cnt / 2));
         float rmsR = (float) Math.sqrt(sumSqR / Math.max(1, cnt / 2));
 
-        EqStore.Settings st = EqStore.get(appCtx).getSettings();
+        EqStore.Settings st = EqStore.get(appCtx).getSettingsSnapshot();
         EqStore.EqPreset p = EqStore.get(appCtx).getActivePreset();
         float bal = (p != null && !st.monoAudio) ? p.balance / 100f : 0f;
         float scaleL = bal > 0f ? (1f - bal * 0.85f) : 1f;

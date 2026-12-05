@@ -9,8 +9,11 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Iterator;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class EqStore {
     private static final String PREFS = "kokerqualizer_prefs";
@@ -351,6 +354,60 @@ public class EqStore {
         public String activePresetId = "car_bass";
         public String phonePresetId = "phone_speaker";
 
+        /**
+         * Field-for-field snapshot (audit P2-3). The engine applies one of these per pass, so a
+         * toggle landing mid-apply cannot produce a curve assembled from two different states.
+         * Keep this in sync with the fields above and with {@link #toJson()}; a field missing here
+         * is a field the engine silently reads as a default.
+         */
+        public Settings copy() {
+            Settings c = new Settings();
+            c.eqEnabled = eqEnabled;
+            c.bandMode = bandMode;
+            c.curveViewMode = curveViewMode;
+            c.brushMode = brushMode;
+            c.presetLocked = presetLocked;
+            c.autoGain = autoGain;
+            c.autoLoudness = autoLoudness;
+            c.monoAudio = monoAudio;
+            c.hapticsEnabled = hapticsEnabled;
+            c.reactiveGlow = reactiveGlow;
+            c.highwayBoost = highwayBoost;
+            c.carVizBackdrop = carVizBackdrop;
+            c.wiredAutoSwitch = wiredAutoSwitch;
+            c.wiredPresetId = wiredPresetId;
+            c.visualizerMode = visualizerMode;
+            c.hookMode = hookMode;
+            c.startOnBoot = startOnBoot;
+            c.carKeepScreenOn = carKeepScreenOn;
+            c.bubbleEnabled = bubbleEnabled;
+            c.bubbleAutoOnBt = bubbleAutoOnBt;
+            c.bubbleY = bubbleY;
+            c.bubbleRightEdge = bubbleRightEdge;
+            c.morphPadVisible = morphPadVisible;
+            c.tiltBarVisible = tiltBarVisible;
+            c.smoothGainRamp = smoothGainRamp;
+            c.vizEqOverlay = vizEqOverlay;
+            c.vizDecaySpeed = vizDecaySpeed;
+            c.vizGradientBars = vizGradientBars;
+            c.compactDeckMode = compactDeckMode;
+            c.comparePresetId = comparePresetId;
+            c.bottomBarPulse = bottomBarPulse;
+            c.orbBeatReactive = orbBeatReactive;
+            c.orbSizeMode = orbSizeMode;
+            c.orbAutoFade = orbAutoFade;
+            c.orbDoubleTapAction = orbDoubleTapAction;
+            c.orbLetter = orbLetter;
+            c.orbAutoTuckLandscape = orbAutoTuckLandscape;
+            c.carVoiceAnnounce = carVoiceAnnounce;
+            c.carNightDim = carNightDim;
+            c.carGpsHighway = carGpsHighway;
+            c.perAppAutoSwitch = perAppAutoSwitch;
+            c.activePresetId = activePresetId;
+            c.phonePresetId = phonePresetId;
+            return c;
+        }
+
         public JSONObject toJson() {
             JSONObject o = new JSONObject();
             try {
@@ -400,6 +457,23 @@ public class EqStore {
                 o.put("phonePresetId", phonePresetId);
             } catch (Exception ignored) {}
             return o;
+        }
+
+        /**
+         * Apply only the keys the incoming document actually carries, keeping the current
+         * value for anything absent (audit P2-2: an import used to reset missing settings).
+         */
+        static Settings mergeFrom(Settings base, JSONObject incoming) {
+            if (incoming == null) return base;
+            JSONObject merged = base != null ? base.toJson() : new JSONObject();
+            Iterator<String> keys = incoming.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                try {
+                    merged.put(key, incoming.get(key));
+                } catch (Exception ignored) {}
+            }
+            return fromJson(merged);
         }
 
         public static Settings fromJson(JSONObject o) {
@@ -458,11 +532,25 @@ public class EqStore {
     }
 
     private static EqStore instance;
+
+    /**
+     * One background writer for every persisted change (audit P0-5). Encoding every preset
+     * on the caller's thread was the most expensive thing the UI did per interaction.
+     */
+    private static final ExecutorService WRITER = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "koker-store-writer");
+        t.setPriority(Thread.MIN_PRIORITY);
+        return t;
+    });
+
+    private boolean dirty = false;
+    private boolean flushQueued = false;
+
     private final SharedPreferences prefs;
     private final List<EqPreset> presets = new ArrayList<>();
     private final List<BtDeviceRule> btRules = new ArrayList<>();
     private final List<AppPresetRule> appRules = new ArrayList<>();
-    private Settings settings = new Settings();
+    private volatile Settings settings = new Settings();
 
     public static synchronized EqStore get(Context ctx) {
         if (instance == null) {
@@ -487,7 +575,9 @@ public class EqStore {
                 for (int i = 0; i < arr.length(); i++) {
                     presets.add(EqPreset.fromJson(arr.getJSONObject(i)));
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                KokerLog.w("EqStore", "preset blob partially unreadable", e);
+            }
         }
         if (presets.isEmpty()) {
             presets.addAll(createDefaultPresets());
@@ -500,7 +590,9 @@ public class EqStore {
                 for (int i = 0; i < arr.length(); i++) {
                     btRules.add(BtDeviceRule.fromJson(arr.getJSONObject(i)));
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                KokerLog.w("EqStore", "Bluetooth rule blob partially unreadable", e);
+            }
         }
 
         String aJson = prefs.getString(KEY_APP_RULES, null);
@@ -510,7 +602,9 @@ public class EqStore {
                 for (int i = 0; i < arr.length(); i++) {
                     appRules.add(AppPresetRule.fromJson(arr.getJSONObject(i)));
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                KokerLog.w("EqStore", "per-app rule blob partially unreadable", e);
+            }
         }
         if (appRules.isEmpty()) {
             appRules.addAll(createDefaultAppRules());
@@ -520,8 +614,9 @@ public class EqStore {
         if (sJson != null) {
             try {
                 settings = Settings.fromJson(new JSONObject(sJson));
-            } catch (Exception ignored) {
+            } catch (Exception e) {
                 settings = new Settings();
+                KokerLog.w("EqStore", "settings blob unreadable; defaults restored", e);
             }
         }
         if (findPreset(settings.activePresetId) == null && !presets.isEmpty()) {
@@ -544,7 +639,41 @@ public class EqStore {
         }
     }
 
-    public synchronized void save() {
+    /**
+     * Queue a write on the background writer. Repeated calls in quick succession collapse
+     * into a single flush, so a drag that touches the store fifty times still encodes once.
+     * The dirty/queued handshake is what guarantees no save is ever dropped between a
+     * mutation and the writer picking it up.
+     */
+    public void save() {
+        synchronized (this) {
+            dirty = true;
+            if (flushQueued) return;
+            flushQueued = true;
+        }
+        try {
+            WRITER.execute(this::drainWrites);
+        } catch (Throwable t) {
+            synchronized (this) { flushQueued = false; }
+            saveNow();
+        }
+    }
+
+    private void drainWrites() {
+        while (true) {
+            saveNow();
+            synchronized (this) {
+                if (!dirty) {
+                    flushQueued = false;
+                    return;
+                }
+            }
+        }
+    }
+
+    /** Serialise and commit on the calling thread. */
+    public synchronized void saveNow() {
+        dirty = false;
         JSONArray pArr = new JSONArray();
         for (EqPreset p : presets) pArr.put(p.toJson());
         JSONArray bArr = new JSONArray();
@@ -659,7 +788,40 @@ public class EqStore {
         return restored;
     }
 
-    public synchronized Settings getSettings() { return settings; }
+    /**
+     * A snapshot of the current settings for reading (audit P2-3). Mutating the returned object has
+     * no effect on the store — write through {@link #updateSettings(SettingsChange)} instead.
+     */
+    public synchronized Settings getSettings() { return settings.copy(); }
+
+    /**
+     * Alias of {@link #getSettings()} kept for the engine's per-pass read (audit P2-3): both return
+     * a copy, and neither exposes the live instance.
+     */
+    public synchronized Settings getSettingsSnapshot() { return settings.copy(); }
+
+    /** A copy-on-write settings change; see {@link #updateSettings(SettingsChange)}. */
+    public interface SettingsChange {
+        void apply(Settings s);
+    }
+
+    /**
+     * Applies one settings change atomically and persists it (audit P2-3).
+     *
+     * <p>The store never hands out its live settings object: readers get a copy, and a write is a
+     * copy-mutate-swap under the store lock. The engine therefore always applies a single coherent
+     * state even if a toggle lands mid-apply, and no caller can mutate state without going through
+     * here. The swap happens before {@link #save()} so the in-memory state is never the older one.
+     */
+    public void updateSettings(SettingsChange change) {
+        if (change == null) return;
+        synchronized (this) {
+            Settings next = settings.copy();
+            change.apply(next);
+            settings = next;
+        }
+        save();
+    }
     public synchronized List<EqPreset> getPresets() { return new ArrayList<>(presets); }
 
     public synchronized List<EqPreset> getCarPinnedPresets() {
@@ -806,7 +968,27 @@ public class EqStore {
     }
 
     public synchronized int importJson(String jsonText) throws Exception {
-        JSONObject root = new JSONObject(jsonText);
+        if (jsonText == null || jsonText.trim().isEmpty()) {
+            throw new Exception("The selected file is empty");
+        }
+        JSONObject root;
+        try {
+            root = new JSONObject(jsonText);
+        } catch (Exception e) {
+            throw new Exception("Not a Kokerqualizer JSON file");
+        }
+        // Envelope check first, so a truncated or foreign file fails loudly instead of
+        // half-applying (audit P2-2).
+        if (!root.has("preset") && !root.has("presets") && !root.has("bands10")) {
+            throw new Exception("No presets found in this file");
+        }
+        if (root.has("app") && !"Kokerqualizer".equalsIgnoreCase(root.optString("app", ""))) {
+            throw new Exception("This file belongs to another app");
+        }
+        int formatVersion = root.optInt("formatVersion", 0);
+        if (formatVersion > 4) {
+            throw new Exception("File format " + formatVersion + " is newer than this version supports");
+        }
         int count = 0;
         if (root.has("preset")) {
             EqPreset p = EqPreset.fromJson(root.getJSONObject("preset"));
@@ -823,8 +1005,16 @@ public class EqStore {
                 for (int k = 0; k < presets.size(); k++) {
                     if (presets.get(k).id.equals(p.id)) { existingIdx = k; break; }
                 }
-                if (existingIdx >= 0) presets.set(existingIdx, p);
-                else presets.add(p);
+                if (existingIdx >= 0 && !presets.get(existingIdx).builtIn) {
+                    presets.set(existingIdx, p);
+                } else {
+                    // Never overwrite a factory preset with an imported id; give the import
+                    // its own id so later lookups stay unambiguous.
+                    if (existingIdx >= 0) {
+                        p.id = "imp_" + UUID.randomUUID().toString().substring(0, 8);
+                    }
+                    presets.add(p);
+                }
                 count++;
             }
             if (root.has("btRules")) {
@@ -852,7 +1042,7 @@ public class EqStore {
                 }
             }
             if (root.has("settings")) {
-                settings = Settings.fromJson(root.getJSONObject("settings"));
+                settings = Settings.mergeFrom(settings, root.getJSONObject("settings"));
             }
             if (findPreset(settings.activePresetId) == null && !presets.isEmpty()) {
                 settings.activePresetId = presets.get(0).id;
@@ -920,6 +1110,210 @@ public class EqStore {
             b10[i] = Math.round((b15[lo] * (1f - f) + b15[hi] * f) * 10f) / 10f;
         }
         return b10;
+    }
+
+    // ------------------------------------------------------------------
+    // Pure DSP math (audit P2-7 / P2-8). None of this touches Android, so
+    // tests/KokerUnitTests.java can exercise the real gain arithmetic on a
+    // plain JVM instead of trusting a second implementation.
+    // ------------------------------------------------------------------
+
+    /**
+     * Effective per-band gain curve for one preset under one settings snapshot.
+     *
+     * <p>This is the arithmetic that used to live inline in
+     * {@code EqEngine.applyCurrent()}. Everything that depends on live Android state is
+     * passed in: the band centre frequencies, and the Fletcher-Munson weight that
+     * {@code EqEngine} derives from the music stream volume.
+     *
+     * @param centersHz        band centre frequencies, low to high (10 or 15 entries)
+     * @param loudnessStrength 0..1 auto-loudness weight; pass 0 when the feature is off
+     * @param soloIndex        band to audition, or -1 for none
+     * @param soloSpan         how many bands the solo window covers (>= 1)
+     * @return a new array, every value clamped to +/-{@link #MAX_GAIN_DB}
+     */
+    public static float[] computeEffectiveGains(EqPreset p, Settings s, float[] centersHz,
+                                                float loudnessStrength, int soloIndex, int soloSpan) {
+        if (p == null || s == null || centersHz == null || centersHz.length == 0) return new float[0];
+        int bc = centersHz.length;
+        float[] effective = Arrays.copyOf((bc >= 15) ? normalized15(p) : normalized10(p), bc);
+
+        // #9 Quick Bass & Treble Macro Tilt sliders
+        if (Math.abs(p.bassTiltDb) > 0.05f || Math.abs(p.trebleTiltDb) > 0.05f) {
+            for (int i = 0; i < bc; i++) {
+                float hz = centersHz[i];
+                if (hz <= 260f && Math.abs(p.bassTiltDb) > 0.05f) {
+                    float w = hz <= 80f ? 1.0f : (hz <= 160f ? 0.72f : 0.40f);
+                    effective[i] += p.bassTiltDb * w;
+                }
+                if (hz >= 2400f && Math.abs(p.trebleTiltDb) > 0.05f) {
+                    float w = hz >= 8000f ? 1.0f : (hz >= 4000f ? 0.75f : 0.42f);
+                    effective[i] += p.trebleTiltDb * w;
+                }
+            }
+        }
+
+        // #1 Sub-Sonic High-Pass Rumble Filter (cuts 20-35 Hz door rattle cleanly!)
+        if (p.subSonicFilter) {
+            for (int i = 0; i < bc; i++) {
+                float hz = centersHz[i];
+                if (hz <= 32f) effective[i] -= 12.0f;
+                else if (hz <= 45f) effective[i] -= 4.0f;
+            }
+        }
+
+        // #2 Analog Warmth / Soft-Clip Exciter curve
+        if (p.analogWarmth) {
+            for (int i = 0; i < bc; i++) {
+                float hz = centersHz[i];
+                if (hz >= 80f && hz <= 260f) effective[i] += 2.2f;
+                else if (hz >= 3000f && hz <= 6500f) effective[i] += 1.0f;
+                else if (hz >= 12000f) effective[i] -= 1.2f;
+            }
+        }
+
+        // #6 Late-Night Whisper Boost (lifts dialogue clarity & tames boom)
+        if (p.nightWhisper) {
+            for (int i = 0; i < bc; i++) {
+                float hz = centersHz[i];
+                if (hz <= 65f) effective[i] -= 5.0f;
+                else if (hz >= 900f && hz <= 4200f) effective[i] += 4.2f;
+            }
+        }
+
+        // #19 Per-Band Solo Audition (isolates chosen band while cutting neighbors)
+        if (soloIndex >= 0 && soloIndex < bc) {
+            int soloEnd = Math.min(bc, soloIndex + Math.max(1, soloSpan));
+            for (int i = 0; i < bc; i++) {
+                if (i < soloIndex || i >= soloEnd) effective[i] = -16.0f;
+            }
+        }
+
+        // Bass Boost character shaping by real Hz frequency (10 & 15 band safe)
+        float bassFrac = p.bassBoost / 100f;
+        if (bassFrac > 0.001f) {
+            for (int i = 0; i < bc; i++) {
+                float hz = centersHz[i];
+                if (p.bassStyle == BASS_TIGHT) {
+                    if (hz <= 45f) effective[i] += bassFrac * 4.0f;
+                    else if (hz <= 90f) effective[i] += bassFrac * 7.5f;
+                    else if (hz <= 170f) effective[i] += bassFrac * 4.0f;
+                } else if (p.bassStyle == BASS_DEEP) {
+                    if (hz <= 45f) effective[i] += bassFrac * 9.5f;
+                    else if (hz <= 90f) effective[i] += bassFrac * 7.5f;
+                    else if (hz <= 150f) effective[i] += bassFrac * 3.5f;
+                } else { // BOOMY
+                    if (hz <= 45f) effective[i] += bassFrac * 8.5f;
+                    else if (hz <= 100f) effective[i] += bassFrac * 10.0f;
+                    else if (hz <= 180f) effective[i] += bassFrac * 7.0f;
+                    else if (hz <= 280f) effective[i] += bassFrac * 3.0f;
+                }
+            }
+        }
+
+        // Volume-Aware Auto-Loudness (Fletcher-Munson: fuller bass & sparkle at low volume)
+        if (loudnessStrength > 0.02f) {
+            for (int i = 0; i < bc; i++) {
+                float hz = centersHz[i];
+                if (hz <= 70f) effective[i] += loudnessStrength * 5.5f;
+                else if (hz <= 140f) effective[i] += loudnessStrength * 3.2f;
+                else if (hz >= 8000f) effective[i] += loudnessStrength * 3.2f;
+                else if (hz >= 4000f) effective[i] += loudnessStrength * 1.6f;
+            }
+        }
+
+        // Highway Road-Noise Compensation
+        if (s.highwayBoost) {
+            for (int i = 0; i < bc; i++) {
+                float hz = centersHz[i];
+                if (hz <= 90f) effective[i] += 3.5f;
+                else if (hz <= 180f) effective[i] += 1.5f;
+                else if (hz >= 1000f && hz <= 4500f) effective[i] += 2.4f;
+                else if (hz >= 6000f && hz <= 12000f) effective[i] += 1.5f;
+            }
+        }
+
+        for (int i = 0; i < bc; i++) {
+            effective[i] = clamp(effective[i], -MAX_GAIN_DB, MAX_GAIN_DB);
+        }
+        return effective;
+    }
+
+    /** Highest band gain in a curve; the auto-gain stage keys off this. */
+    public static float peakGainDb(float[] gains) {
+        if (gains == null) return 0f;
+        float peak = 0f;
+        for (float g : gains) {
+            if (Float.isNaN(g) || Float.isInfinite(g)) continue;
+            if (g > peak) peak = g;
+        }
+        return peak;
+    }
+
+    /**
+     * Output trim that keeps a boosted curve from clipping the limiter (audit P2-8).
+     * 0 dB below +1.5 dB of peak boost, then 0.55 dB of cut per dB of excess, capped at 12 dB.
+     */
+    public static float autoGainCompDb(float peakBoostDb) {
+        if (Float.isNaN(peakBoostDb) || Float.isInfinite(peakBoostDb)) return 0f;
+        if (peakBoostDb <= 1.5f) return 0f;
+        return -Math.min(12.0f, (peakBoostDb - 1.5f) * 0.55f);
+    }
+
+    /**
+     * Gain of a curve at an arbitrary frequency, linearly interpolated on a log2 axis
+     * (audit P2-7). A 15-band curve therefore renders as a smooth slope through a 5-band
+     * HAL instead of the stair-steps nearest-neighbour mapping used to produce.
+     */
+    public static float interpolateGainAt(float[] gains, float[] centersHz, float targetHz) {
+        if (gains == null || centersHz == null) return 0f;
+        int n = Math.min(gains.length, centersHz.length);
+        if (n <= 0) return 0f;
+        if (n == 1) return clamp(gains[0], -MAX_GAIN_DB, MAX_GAIN_DB);
+
+        float t = log2Hz(targetHz);
+        float lo = log2Hz(centersHz[0]);
+        float hi = log2Hz(centersHz[n - 1]);
+        if (t != t) return 0f; // NaN target
+        if (t <= lo) return clamp(gains[0], -MAX_GAIN_DB, MAX_GAIN_DB);
+        if (t >= hi) return clamp(gains[n - 1], -MAX_GAIN_DB, MAX_GAIN_DB);
+
+        for (int i = 1; i < n; i++) {
+            float b = log2Hz(centersHz[i]);
+            if (t <= b) {
+                float a = log2Hz(centersHz[i - 1]);
+                float span = b - a;
+                float f = span > 1e-4f ? (t - a) / span : 0f;
+                float v = gains[i - 1] + (gains[i] - gains[i - 1]) * clamp(f, 0f, 1f);
+                return clamp(v, -MAX_GAIN_DB, MAX_GAIN_DB);
+            }
+        }
+        return clamp(gains[n - 1], -MAX_GAIN_DB, MAX_GAIN_DB);
+    }
+
+    /**
+     * Resample a curve onto a device band layout, interpolating on a log2 axis.
+     * Used by the {@code Equalizer} fallback when the HAL exposes a band count the preset
+     * was not authored for (audit P2-7).
+     */
+    public static float[] resampleGains(float[] gains, float[] sourceCentersHz, int[] targetCentersHz) {
+        if (targetCentersHz == null || targetCentersHz.length == 0) return new float[0];
+        float[] out = new float[targetCentersHz.length];
+        for (int i = 0; i < targetCentersHz.length; i++) {
+            out[i] = interpolateGainAt(gains, sourceCentersHz, targetCentersHz[i]);
+        }
+        return out;
+    }
+
+    /**
+     * log2 of a frequency in Hz, with a 1 Hz floor so 0 and negatives cannot blow up.
+     * NaN is propagated rather than floored, so callers can reject a bad band layout instead of
+     * silently treating it as 1 Hz.
+     */
+    private static float log2Hz(float hz) {
+        if (Float.isNaN(hz)) return Float.NaN;
+        if (Float.isInfinite(hz)) return hz > 0f ? Float.POSITIVE_INFINITY : 0f;
+        return (float) (Math.log(Math.max(1f, hz)) / Math.log(2.0));
     }
 
     /** Keep a preset's band arrays at 10 and 15 entries so DSP and undo never crash. */

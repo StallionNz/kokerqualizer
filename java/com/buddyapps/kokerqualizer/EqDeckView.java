@@ -6,12 +6,19 @@ import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewParent;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityManager;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityNodeProvider;
 import android.view.animation.DecelerateInterpolator;
 
 import java.util.Arrays;
@@ -46,6 +53,10 @@ public class EqDeckView extends View {
     private int lastTappedBand = -1;
     private long lastTapMs = 0;
     private int lastHapticStep = Integer.MIN_VALUE;
+
+    /** Virtual view id currently under accessibility focus, or -1 (audit P3-1). */
+    private int a11yFocusedBand = -1;
+    private AccessibilityNodeProvider a11yProvider;
 
     // Long-press 0.1 dB precision fine-tune detector
     private final Handler lpHandler = new Handler(Looper.getMainLooper());
@@ -96,6 +107,7 @@ public class EqDeckView extends View {
 
     public EqDeckView(Context context) {
         super(context);
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
         gridPaint.setColor(0x16FFFFFF);
         gridPaint.setStrokeWidth(UiStyle.dpf(context, 1f));
 
@@ -180,14 +192,42 @@ public class EqDeckView extends View {
                     for (int i = 0; i < newCount; i++) {
                         gains[i] = animStart[i] + (animTarget[i] - animStart[i]) * t;
                     }
+                    updateA11y();
                     invalidate();
                 });
                 morphAnim.start();
+                updateA11y();
                 return;
             }
         }
         this.gains = nextTarget;
+        updateA11y();
         invalidate();
+    }
+
+    /**
+     * TalkBack summary of the deck (audit P3-1). Each band is also exposed as its own virtual
+     * node by {@link BandNodeProvider}; this description stays as the host summary for switch
+     * access and for services that do not explore virtual children.
+     */
+    private void updateA11y() {
+        if (bandCount <= 0 || gains.length == 0) {
+            setContentDescription(eqActive ? "Equalizer deck" : "Equalizer deck, engine off");
+            return;
+        }
+        int peak = 0;
+        for (int i = 0; i < bandCount && i < gains.length; i++) {
+            if (Math.abs(gains[i]) > Math.abs(gains[peak])) peak = i;
+        }
+        if (peak >= gains.length) peak = 0;
+        String[] labels = activeLabels();
+        String band = peak < labels.length ? labels[peak] : "1k";
+        float db = gains[peak];
+        String dir = db > 0.05f ? "boosted" : (db < -0.05f ? "cut" : "flat");
+        setContentDescription(eqActive
+                ? ("Equalizer deck, " + bandCount + " bands, " + band + " " + dir + " "
+                        + String.format(Locale.US, "%.1f", Math.abs(db)) + " decibels")
+                : ("Equalizer deck, " + bandCount + " bands, engine off"));
     }
 
     private float topY() { return UiStyle.dpf(getContext(), 32f); }
@@ -230,6 +270,149 @@ public class EqDeckView extends View {
         if (bandCount == 15) return EqStore.PRO15_LABELS;
         if (bandCount == 10) return carSubMode ? EqStore.SUB_LABELS_10 : EqStore.ISO_LABELS_10;
         return carSubMode ? EqStore.SUB_LABELS_5 : EqStore.ISO_LABELS_5;
+    }
+
+    // ---------------------------------------------------------------------
+    // Per-band virtual nodes (audit P3-1)
+    // ---------------------------------------------------------------------
+
+    @Override
+    public AccessibilityNodeProvider getAccessibilityNodeProvider() {
+        if (a11yProvider == null) a11yProvider = new BandNodeProvider();
+        return a11yProvider;
+    }
+
+    /**
+     * Exposes each canvas-drawn band as its own node so TalkBack can focus and change it. The
+     * provider reports {@code SeekBar} semantics with a -18..+18 dB float range, one scroll step
+     * per 0.5 dB, and applies each change through the same listener a drag uses (so undo, preset
+     * dirty state and the DSP all behave identically).
+     */
+    private final class BandNodeProvider extends AccessibilityNodeProvider {
+        @Override
+        public AccessibilityNodeInfo createAccessibilityNodeInfo(int virtualViewId) {
+            if (virtualViewId == HOST_VIEW_ID) {
+                AccessibilityNodeInfo host = AccessibilityNodeInfo.obtain(EqDeckView.this);
+                onInitializeAccessibilityNodeInfo(host);
+                for (int i = 0; i < bandCount; i++) {
+                    host.addChild(EqDeckView.this, i);
+                }
+                return host;
+            }
+            if (virtualViewId < 0 || virtualViewId >= bandCount) return null;
+
+            AccessibilityNodeInfo info = AccessibilityNodeInfo.obtain(EqDeckView.this, virtualViewId);
+            info.setPackageName(getContext().getPackageName());
+            info.setClassName("android.widget.SeekBar");
+            info.setSource(EqDeckView.this, virtualViewId);
+            info.setText(bandLabel(virtualViewId));
+            info.setContentDescription(bandA11yText(virtualViewId));
+            info.setEnabled(!locked);
+            info.setFocusable(true);
+            info.setVisibleToUser(true);
+            info.setScrollable(true);
+            info.setRangeInfo(AccessibilityNodeInfo.RangeInfo.obtain(
+                    AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_FLOAT,
+                    -EqStore.MAX_GAIN_DB, EqStore.MAX_GAIN_DB, gains[virtualViewId]));
+            Rect bounds = bandBounds(virtualViewId);
+            info.setBoundsInParent(bounds);
+            Rect screen = new Rect(bounds);
+            int[] location = new int[2];
+            getLocationOnScreen(location);
+            screen.offset(location[0], location[1]);
+            info.setBoundsInScreen(screen);
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
+            return info;
+        }
+
+        @Override
+        public boolean performAction(int virtualViewId, int action, Bundle arguments) {
+            if (virtualViewId == HOST_VIEW_ID) {
+                return performAccessibilityAction(action, arguments);
+            }
+            if (virtualViewId < 0 || virtualViewId >= bandCount) return false;
+
+            if (action == AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS) {
+                if (a11yFocusedBand != virtualViewId) {
+                    int previous = a11yFocusedBand;
+                    a11yFocusedBand = virtualViewId;
+                    if (previous >= 0) {
+                        sendBandEvent(previous, AccessibilityEvent.TYPE_VIEW_HOVER_EXIT);
+                    }
+                    sendBandEvent(virtualViewId, AccessibilityEvent.TYPE_VIEW_HOVER_ENTER);
+                    invalidate();
+                }
+                return true;
+            }
+            if (action == AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS) {
+                if (a11yFocusedBand == virtualViewId) a11yFocusedBand = -1;
+                invalidate();
+                return true;
+            }
+            if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) {
+                return nudgeBand(virtualViewId, 0.5f);
+            }
+            if (action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) {
+                return nudgeBand(virtualViewId, -0.5f);
+            }
+            return false;
+        }
+    }
+
+    private Rect bandBounds(int idx) {
+        Rect r = new Rect();
+        if (getWidth() <= 0 || getHeight() <= 0 || bandCount <= 0) return r;
+        float x = bandX(idx);
+        float half = Math.max(UiStyle.dpf(getContext(), 14f),
+                (rightX() - leftX()) / bandCount * 0.5f);
+        r.set((int) Math.max(0f, x - half), (int) topY(),
+                (int) Math.min((float) getWidth(), x + half), (int) bottomY());
+        return r;
+    }
+
+    private String bandLabel(int idx) {
+        String[] labels = activeLabels();
+        if (idx < 0 || idx >= labels.length) return "Band";
+        String label = labels[idx];
+        return label.endsWith("k") ? (label + "Hz") : (label + " Hz");
+    }
+
+    private String bandA11yText(int idx) {
+        float db = (idx >= 0 && idx < gains.length) ? gains[idx] : 0f;
+        String value = Math.abs(db) < 0.05f
+                ? "flat"
+                : String.format(Locale.US, "%+.1f decibels", db);
+        return bandLabel(idx) + ", " + value + ", adjustable";
+    }
+
+    private boolean nudgeBand(int idx, float delta) {
+        if (locked || idx < 0 || idx >= bandCount || idx >= gains.length) return false;
+        float next = EqStore.clamp(Math.round((gains[idx] + delta) * 2f) / 2f,
+                -EqStore.MAX_GAIN_DB, EqStore.MAX_GAIN_DB);
+        if (Math.abs(next - gains[idx]) < 0.01f) return false;
+        gains[idx] = next;
+        if (listener != null) {
+            listener.onBandChanging(idx, next);
+            listener.onBandChangeFinished();
+        }
+        updateA11y();
+        invalidate();
+        sendBandEvent(idx, AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+        return true;
+    }
+
+    private void sendBandEvent(int idx, int eventType) {
+        AccessibilityManager am = (AccessibilityManager) getContext()
+                .getSystemService(Context.ACCESSIBILITY_SERVICE);
+        if (am == null || !am.isEnabled() || idx < 0 || idx >= bandCount) return;
+        AccessibilityEvent event = AccessibilityEvent.obtain(eventType);
+        event.setPackageName(getContext().getPackageName());
+        event.setClassName("android.widget.SeekBar");
+        event.setSource(this, idx);
+        event.getText().add(bandA11yText(idx));
+        ViewParent parent = getParent();
+        if (parent != null) parent.requestSendAccessibilityEvent(this, event);
     }
 
     @Override
@@ -512,6 +695,7 @@ public class EqDeckView extends View {
             UiStyle.hapticTick(this, getContext());
         }
         if (listener != null) listener.onBandChanging(idx, newDb);
+        updateA11y();
         invalidate();
     }
 }
