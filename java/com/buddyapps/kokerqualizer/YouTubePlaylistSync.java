@@ -28,7 +28,13 @@ import java.util.regex.Pattern;
 public class YouTubePlaylistSync {
     public interface Callback {
         void onSuccess(String fetchedTitle, List<YouTubeStore.Track> tracks);
-        void onError(String message);
+        /**
+         * @param noTracks true when the playlist resolved to nothing (private, empty or not found),
+         *                 false for a network or parse failure.
+         * @param detail   the technical failure text, or null when there is none. The caller owns
+         *                 the wording, so this class stays free of UI copy.
+         */
+        void onError(boolean noTracks, String detail);
     }
 
     private static final Pattern LIST_PARAM = Pattern.compile("[?&]list=([A-Za-z0-9_-]{10,80})");
@@ -69,7 +75,7 @@ public class YouTubePlaylistSync {
             try { previous.disconnect(); } catch (Throwable ignored) {}
         }
         final Handler main = new Handler(Looper.getMainLooper());
-        new Thread(() -> {
+        KokerWork.submit(() -> {
             try {
                 SyncResult res = fetchViaHtml(playlistId);
                 if (res == null || res.tracks.isEmpty()) {
@@ -80,14 +86,13 @@ public class YouTubePlaylistSync {
                     final SyncResult ok = res;
                     main.post(() -> { if (gen == SYNC_GEN.get()) callback.onSuccess(ok.title, ok.tracks); });
                 } else {
-                    main.post(() -> { if (gen == SYNC_GEN.get()) callback.onError(
-                            "No tracks found. Make sure the playlist is Public or Unlisted (or use Full YT Mode to sign in)."); });
+                    main.post(() -> { if (gen == SYNC_GEN.get()) callback.onError(true, null); });
                 }
             } catch (Throwable t) {
-                final String msg = t.getMessage() != null ? t.getMessage() : "Network error";
-                main.post(() -> { if (gen == SYNC_GEN.get()) callback.onError("Sync failed: " + msg); });
+                final String detail = t.getMessage();
+                main.post(() -> { if (gen == SYNC_GEN.get()) callback.onError(false, detail); });
             }
-        }, "KokerYTSync").start();
+        });
     }
 
     private static class SyncResult {
@@ -330,9 +335,10 @@ public class YouTubePlaylistSync {
             conn.setRequestProperty("User-Agent",
                     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
             conn.setRequestProperty("Accept-Language", "en-US,en;q=0.9");
-            // Reuse signed-in YouTube WebView cookies when present so Private playlists sync too!
+            // Reuse signed-in WebView cookies for this exact URL's host only, so a sync
+            // request never carries another site's session cookies (audit P1-4).
             String webCookies = null;
-            try { webCookies = CookieManager.getInstance().getCookie("https://www.youtube.com"); }
+            try { webCookies = CookieManager.getInstance().getCookie(urlStr); }
             catch (Throwable ignored) {}
             if (webCookies != null && !webCookies.trim().isEmpty()) {
                 conn.setRequestProperty("Cookie", webCookies + "; CONSENT=YES+cb");

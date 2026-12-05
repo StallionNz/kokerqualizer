@@ -19,21 +19,23 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="KOKERQUALIZER"
-            android:textColor="#8892B0"
+            android:text="@string/widget_title"
+            android:textColor="@color/widget_title_text"
             android:textSize="11sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/widget_power"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="ON"
-            android:textColor="#39FF14"
+            android:layout_height="48dp"
+            android:gravity="center"
+            android:text="@string/widget_state_on"
+            android:textColor="@color/koker_accent"
             android:textSize="12sp"
             android:textStyle="bold"
-            android:paddingLeft="10dp"
-            android:paddingRight="10dp"
+            android:contentDescription="@string/widget_power_description"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
             android:paddingTop="4dp"
             android:paddingBottom="4dp" />
     </LinearLayout>
@@ -42,14 +44,14 @@
         android:id="@+id/widget_preset"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Car Bass"
-        android:textColor="#FFFFFF"
+        android:text="@string/widget_preset_fallback"
+        android:textColor="@color/widget_body_text"
         android:textSize="17sp"
         android:textStyle="bold"
         android:singleLine="true"
         android:ellipsize="end"
         android:paddingTop="2dp"
-        android:paddingBottom="8dp" />
+        android:paddingBottom="4dp" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -60,34 +62,34 @@
         <Button
             android:id="@+id/widget_prev"
             android:layout_width="0dp"
-            android:layout_height="34dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
-            android:text="◀ PRESET"
-            android:textSize="10.5sp"
-            android:textColor="#E2E8F0"
-            android:background="#22FFFFFF" />
+            android:text="@string/widget_prev"
+            android:textSize="11sp"
+            android:textColor="@color/widget_body_text"
+            android:background="#33FFFFFF" />
 
         <Button
             android:id="@+id/widget_next"
             android:layout_width="0dp"
-            android:layout_height="34dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
-            android:layout_marginLeft="6dp"
-            android:text="PRESET ▶"
-            android:textSize="10.5sp"
-            android:textColor="#E2E8F0"
-            android:background="#22FFFFFF" />
+            android:layout_marginStart="6dp"
+            android:text="@string/widget_next"
+            android:textSize="11sp"
+            android:textColor="@color/widget_body_text"
+            android:background="#33FFFFFF" />
 
         <Button
             android:id="@+id/widget_car"
             android:layout_width="0dp"
-            android:layout_height="34dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
-            android:layout_marginLeft="6dp"
-            android:text="CAR"
-            android:textSize="11sp"
+            android:layout_marginStart="6dp"
+            android:text="@string/widget_car"
+            android:textSize="12sp"
             android:textStyle="bold"
-            android:textColor="#39FF14"
+            android:textColor="@color/koker_accent"
             android:background="#3339FF14" />
     </LinearLayout>
 

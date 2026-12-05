@@ -16,7 +16,6 @@ import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -39,6 +38,15 @@ public class DrawerPanels {
         void requestAudioPermission();
         void requestNotifPermission();
         SoundTestEngine getSoundTestEngine();
+
+        /** Start a microphone measurement; false when one is already running. */
+        boolean startMicMeasurement(MicMeasurementSession.Listener listener, boolean flattenFirst);
+
+        /** Stop the measurement (if any) and put the previous preset back. */
+        void stopMicMeasurement();
+
+        boolean isMicMeasurementRunning();
+
         void onYtPlayTrack(int index);
         void onYtPlayDirectTrack(YouTubeStore.Track track);
         void onYtSyncNow();
@@ -92,6 +100,10 @@ public class DrawerPanels {
         return AudioToolsPanels.buildCalibrationPanel(ctx, host, stepRef, offsetsRef);
     }
 
+    public static View buildMeasurementPanel(Context ctx, Host host) {
+        return AudioToolsPanels.buildMeasurementPanel(ctx, host);
+    }
+
     public static View buildYouTubePanel(Context ctx, Host host, String[] filterRef) {
         return YouTubeDrawerPanel.buildYouTubePanel(ctx, host, filterRef);
     }
@@ -118,29 +130,29 @@ public class DrawerPanels {
                     try (OutputStream os = ctx.getContentResolver().openOutputStream(uri)) {
                         if (os != null) {
                             os.write(json.getBytes(StandardCharsets.UTF_8));
-                            Toast.makeText(ctx, "Saved to Downloads/Kokerqualizer/" + fileName, Toast.LENGTH_LONG).show();
+                            KokerStatus.showLong(ctx, ctx.getString(R.string.status_export_saved_to, fileName));
                             return;
                         }
                     }
                 }
             }
-            Toast.makeText(ctx, "Use Export JSON to pick a folder on Android 9", Toast.LENGTH_SHORT).show();
+            KokerStatus.show(ctx, R.string.status_export_need_json);
         } catch (Throwable t) {
-            Toast.makeText(ctx, "Backup failed: " + t.getMessage(), Toast.LENGTH_SHORT).show();
+            KokerStatus.show(ctx, ctx.getString(R.string.status_backup_failed, t.getMessage()));
         }
     }
 
     public static void showRestoreFactoryDialog(Context ctx, EqStore store, Host host) {
         new AlertDialog.Builder(ctx)
-                .setTitle("Restore Factory Presets?")
-                .setMessage("Resets built-in presets to factory tuning and restores any deleted defaults. Your custom presets stay untouched.")
-                .setPositiveButton("Restore", (d, w) -> {
+                .setTitle(R.string.dialog_restore_factory_title)
+                .setMessage(R.string.dialog_restore_factory_message)
+                .setPositiveButton(R.string.dialog_restore_factory_confirm, (d, w) -> {
                     int n = store.restoreFactoryPresets();
                     EqService.startOrRefresh(ctx);
-                    Toast.makeText(ctx, "Restored " + n + " factory presets!", Toast.LENGTH_SHORT).show();
+                    KokerStatus.show(ctx, ctx.getString(R.string.status_factory_restored, n));
                     host.onStateMutated();
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(R.string.dialog_cancel, null)
                 .show();
     }
 

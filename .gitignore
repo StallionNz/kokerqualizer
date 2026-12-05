@@ -1,5 +1,33 @@
+# Build output
 build/
+out/
+captures/
 *.apk
+*.aab
 *.dex
 *.class
+*.log
+SHA256SUMS.txt
+
+# Signing material — never commit these
+*.keystore
+*.jks
+*.p12
+keystore.properties
+signing.properties
+
+# Local tooling and SDK paths
+local.properties
+.gradle/
+.sdk/
+
+# IDE / editor
+.idea/
+*.iml
+.vscode/
+*.swp
+*~
+
+# OS
 .DS_Store
+Thumbs.db

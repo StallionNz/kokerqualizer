@@ -11,8 +11,6 @@ import android.os.Looper;
 import android.speech.tts.TextToSpeech;
 
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /**
  * Car Mode companion helper:
@@ -30,7 +28,6 @@ public class CarExtrasHelper {
 
     private LocationManager locMgr;
     private LocationListener locListener;
-    private final ExecutorService saveExecutor = Executors.newSingleThreadExecutor();
     private boolean gpsActive = false;
     private float lastSpeedKmh = -1f;
     private boolean autoEngagedHwy = false;
@@ -92,14 +89,12 @@ public class CarExtrasHelper {
                     EqStore.Settings s = store.getSettings();
                     if (s.carGpsHighway) {
                         if (kmh >= 70f && !s.highwayBoost) {
-                            s.highwayBoost = true;
+                            store.updateSettings(st -> st.highwayBoost = true);
                             autoEngagedHwy = true;
-                            saveExecutor.execute(store::save);
                             EqService.startOrRefresh(appCtx);
                         } else if (kmh <= 20f && autoEngagedHwy && s.highwayBoost) {
-                            s.highwayBoost = false;
+                            store.updateSettings(st -> st.highwayBoost = false);
                             autoEngagedHwy = false;
-                            saveExecutor.execute(store::save);
                             EqService.startOrRefresh(appCtx);
                         }
                     }
@@ -132,7 +127,6 @@ public class CarExtrasHelper {
 
     public void release() {
         stopGpsSpeed();
-        saveExecutor.shutdown();
         ttsReady = false;
         if (tts != null) {
             try { tts.stop(); } catch (Throwable ignored) {}

@@ -1,4 +1,28 @@
 Kokerqualizer
 Copyright 2026 StallionNz
 
-This product includes software developed by StallionNz (https://github.com/StallionNz/kokerqualizer).
+This product includes software developed by StallionNz
+(https://github.com/StallionNz/kokerqualizer).
+
+Third-party names
+-----------------
+Device names in the built-in profile catalog
+(java/com/buddyapps/kokerqualizer/AutoEqCatalog.java) — headphone, earbud,
+speaker and vehicle model names — are trademarks of their respective owners.
+They appear only to describe which device a curve was tuned for. There is no
+affiliation with, endorsement by, or sponsorship from any of those owners.
+
+Profile provenance
+------------------
+Every curve in AutoEqCatalog is hand-authored for this project: a corrective
+curve written against the described target ("Harman target clarity", "tames
+8k sibilance", …) and checked in the in-app Sound Test and Audio Health Check.
+The catalog stores 10 gain values, a bass/limiter character and a short note per
+profile. It does not embed measurement tables, and nothing in it is copied from,
+derived from or redistributed out of the AutoEq project, oratory1990, Rtings,
+Squiglink, or any other published measurement corpus. No third-party data
+licence therefore applies to this repository.
+
+If a future change imports a curve from a published source, record the source
+URL, its licence and the retrieval date in this file in the same commit;
+CONTRIBUTING.md makes that a review requirement.

@@ -3,7 +3,6 @@
     package="com.buddyapps.kokerqualizer">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -18,11 +17,16 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
     <application
-        android:label="Kokerqualizer"
-        android:icon="@drawable/ic_launcher"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/KokerTheme">
 
+        <!-- configChanges is deliberate (audit P5-3): the canvas deck and Car Mode own re-layout for
+             orientation/size/keyboard, and MainActivity.onConfigurationChanged re-applies insets and
+             rebuilds an open panel. uiMode, fontScale and smallestScreenSize are NOT declared, so
+             those still recreate the activities normally. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -48,7 +52,7 @@
 
         <service
             android:name=".EqTileService"
-            android:label="Kokerqualizer"
+            android:label="@string/app_name"
             android:icon="@drawable/ic_tile"
             android:exported="true"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
@@ -59,7 +63,7 @@
 
         <service
             android:name=".KokerMediaListenerService"
-            android:label="Kokerqualizer Media Control"
+            android:label="@string/media_listener_label"
             android:exported="true"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
@@ -67,6 +71,10 @@
             </intent-filter>
         </service>
 
+        <!-- Exported only for platform-protected broadcasts: BOOT_COMPLETED and the
+             Bluetooth ACL/A2DP stacks. The audio-effect session actions are deliberately
+             NOT declared here: EqService registers them at runtime, so no other app can
+             reach them through the manifest. -->
         <receiver
             android:name=".BluetoothAndBootReceiver"
             android:exported="true">
@@ -75,14 +83,12 @@
                 <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
                 <action android:name="android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.media.action.OPEN_AUDIO_EFFECT_CONTROL_SESSION" />
-                <action android:name="android.media.action.CLOSE_AUDIO_EFFECT_CONTROL_SESSION" />
             </intent-filter>
         </receiver>
 
         <receiver
             android:name=".KokerWidgetProvider"
-            android:label="Kokerqualizer"
+            android:label="@string/app_name"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -97,7 +103,7 @@
 
         <receiver
             android:name=".KokerMiniWidgetProvider"
-            android:label="Kokerqualizer Orb (1x1)"
+            android:label="@string/widget_orb_label"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

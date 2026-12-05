@@ -11,7 +11,6 @@ import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.util.List;
 import java.util.Locale;
@@ -60,7 +59,7 @@ class PresetPanels {
         searchRow.setOrientation(LinearLayout.HORIZONTAL);
         searchRow.setGravity(Gravity.CENTER_VERTICAL);
         EditText sEt = new EditText(ctx);
-        sEt.setHint("Search presets or tags (#Car, #Bass)...");
+        sEt.setHint(R.string.preset_search_hint);
         sEt.setText(searchRef[0]);
         sEt.setTextColor(UiStyle.TEXT_PRIMARY);
         sEt.setHintTextColor(UiStyle.TEXT_MUTED);
@@ -117,7 +116,7 @@ class PresetPanels {
                 ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
                 if (cm != null) {
                     cm.setPrimaryClip(ClipData.newPlainText("Kokerqualizer Preset", code));
-                    Toast.makeText(ctx, "Copied 1-line preset code for " + active.name + "!", Toast.LENGTH_SHORT).show();
+                    KokerStatus.show(ctx, ctx.getString(R.string.status_preset_copied, active.name));
                 }
             } catch (Throwable ignored) {}
         });
@@ -207,9 +206,10 @@ class PresetPanels {
                 host.onStateMutated();
             });
             DrawerPanels.addSmallAction(ctx, ctrls, isSlotB ? "⚖ Slot B" : "⚖ Set B", isSlotB, 0xFFFFB300, gap, v -> {
-                store.getSettings().comparePresetId = isSlotB ? null : p.id;
-                store.save();
-                Toast.makeText(ctx, isSlotB ? "Cleared A/B/C Slot B" : ("Slot B set to " + p.name + " (tap A/B to compare!)"), Toast.LENGTH_SHORT).show();
+                store.updateSettings(s -> s.comparePresetId = isSlotB ? null : p.id);
+                KokerStatus.show(ctx, isSlotB
+                        ? ctx.getString(R.string.status_slot_b_cleared)
+                        : ctx.getString(R.string.status_slot_b_set, p.name));
                 host.onStateMutated();
             });
             DrawerPanels.addSmallAction(ctx, ctrls, p.pinnedCar ? "🚗 Pinned" : "🚗 Pin Car", p.pinnedCar, p.accentColor, gap, v -> {
@@ -236,7 +236,7 @@ class PresetPanels {
                     share.putExtra(Intent.EXTRA_TEXT, "Kokerqualizer Preset (" + p.name + "):\n" + AutoEqCatalog.encodeShareCode(p));
                     ctx.startActivity(Intent.createChooser(share, "Share Preset"));
                 } catch (Throwable t) {
-                    Toast.makeText(ctx, "No share target available", Toast.LENGTH_SHORT).show();
+                    KokerStatus.show(ctx, R.string.status_no_share_target);
                 }
             });
             if (list.size() > 1) {
@@ -264,7 +264,7 @@ class PresetPanels {
 
     private static void showPasteShareCodeDialog(Context ctx, EqStore store, DrawerPanels.Host host) {
         EditText et = new EditText(ctx);
-        et.setHint("Paste KOKER1:... preset code");
+        et.setHint(R.string.dialog_import_code_hint);
         et.setTextColor(UiStyle.TEXT_PRIMARY);
         et.setHintTextColor(UiStyle.TEXT_MUTED);
         int pad = UiStyle.dp(ctx, 16);
@@ -278,22 +278,22 @@ class PresetPanels {
         } catch (Throwable ignored) {}
 
         new AlertDialog.Builder(ctx)
-                .setTitle("Import 1-Line Preset Code")
+                .setTitle(R.string.dialog_import_code_title)
                 .setView(et)
-                .setPositiveButton("Import & Apply", (d, w) -> {
+                .setPositiveButton(R.string.dialog_import_apply, (d, w) -> {
                     try {
                         EqStore.EqPreset p = AutoEqCatalog.decodeShareCode(et.getText().toString());
                         store.addOrUpdatePreset(p);
                         store.setActivePreset(p.id);
                         EqEngine.get(ctx).setAbFlatCompare(false);
                         EqService.startOrRefresh(ctx);
-                        Toast.makeText(ctx, "Imported preset: " + p.name, Toast.LENGTH_SHORT).show();
+                        KokerStatus.show(ctx, ctx.getString(R.string.status_preset_imported, p.name));
                         host.onStateMutated();
                     } catch (Throwable t) {
-                        Toast.makeText(ctx, "Invalid preset code (needs KOKER1:...)", Toast.LENGTH_LONG).show();
+                        KokerStatus.showLong(ctx, R.string.status_preset_code_invalid);
                     }
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(R.string.dialog_cancel, null)
                 .show();
     }
 
@@ -304,29 +304,29 @@ class PresetPanels {
         box.setPadding(pad, pad, pad, pad);
 
         EditText tagEt = new EditText(ctx);
-        tagEt.setHint("Tags (e.g. #Car #Bass #Gym)");
+        tagEt.setHint(R.string.dialog_tags_hint);
         tagEt.setText(p.tags != null ? p.tags : "");
         tagEt.setTextColor(UiStyle.TEXT_PRIMARY);
         tagEt.setHintTextColor(UiStyle.TEXT_MUTED);
         box.addView(tagEt);
 
         EditText noteEt = new EditText(ctx);
-        noteEt.setHint("Notes (e.g. Tuned for trunk sub at 70% vol)");
+        noteEt.setHint(R.string.dialog_notes_hint);
         noteEt.setText(p.notes != null ? p.notes : "");
         noteEt.setTextColor(UiStyle.TEXT_PRIMARY);
         noteEt.setHintTextColor(UiStyle.TEXT_MUTED);
         box.addView(noteEt);
 
         new AlertDialog.Builder(ctx)
-                .setTitle("Tags & Notes • " + p.name)
+                .setTitle(ctx.getString(R.string.dialog_tags_title, p.name))
                 .setView(box)
-                .setPositiveButton("Save", (d, w) -> {
+                .setPositiveButton(R.string.dialog_save, (d, w) -> {
                     p.tags = tagEt.getText().toString().trim();
                     p.notes = noteEt.getText().toString().trim();
                     store.addOrUpdatePreset(p);
                     host.onStateMutated();
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(R.string.dialog_cancel, null)
                 .show();
     }
 
@@ -342,7 +342,7 @@ class PresetPanels {
         searchRow.setOrientation(LinearLayout.HORIZONTAL);
         searchRow.setGravity(Gravity.CENTER_VERTICAL);
         EditText et = new EditText(ctx);
-        et.setHint("Search Galaxy Buds, Sony XM, AirPods, JBL, Car...");
+        et.setHint(R.string.autoeq_search_hint);
         et.setText(filterRef[0]);
         et.setTextColor(UiStyle.TEXT_PRIMARY);
         et.setHintTextColor(UiStyle.TEXT_MUTED);
@@ -403,7 +403,7 @@ class PresetPanels {
                 EqEngine.get(ctx).setAbFlatCompare(false);
                 EqEngine.get(ctx).triggerSmoothRamp();
                 EqService.startOrRefresh(ctx);
-                Toast.makeText(ctx, "Added & applied Auto-EQ: " + prof.name, Toast.LENGTH_SHORT).show();
+                KokerStatus.show(ctx, ctx.getString(R.string.status_autoeq_applied, prof.name));
                 host.closePanel();
             });
             row.addView(applyBtn, UiStyle.wrapLp(gGapPx, 0));
@@ -415,18 +415,20 @@ class PresetPanels {
 
     static void showSaveAsDialog(Context ctx, EqStore store, EqStore.EqPreset base, DrawerPanels.Host host) {
         EditText et = new EditText(ctx);
-        et.setHint("Preset name (e.g. Car Night Sub)");
-        et.setText(base != null ? base.name + " Custom" : "My Preset");
+        et.setHint(R.string.dialog_preset_name_hint);
+        et.setText(base != null
+                ? ctx.getString(R.string.dialog_preset_copy_suffix, base.name)
+                : ctx.getString(R.string.dialog_default_preset_name));
         et.setTextColor(UiStyle.TEXT_PRIMARY);
         et.setHintTextColor(UiStyle.TEXT_MUTED);
         int pad = UiStyle.dp(ctx, 16);
         et.setPadding(pad, pad, pad, pad);
         new AlertDialog.Builder(ctx)
-                .setTitle("Save Current Settings As Preset")
+                .setTitle(R.string.dialog_save_preset_title)
                 .setView(et)
-                .setPositiveButton("Save", (d, w) -> {
+                .setPositiveButton(R.string.dialog_save, (d, w) -> {
                     String name = et.getText().toString().trim();
-                    if (name.isEmpty()) name = "Custom Preset";
+                    if (name.isEmpty()) name = ctx.getString(R.string.dialog_default_custom_name);
                     EqStore.EqPreset copy = (base != null ? base : new EqStore.EqPreset())
                             .copy("usr_" + UUID.randomUUID().toString().substring(0, 8), name, false);
                     store.addOrUpdatePreset(copy);
@@ -434,7 +436,7 @@ class PresetPanels {
                     EqService.startOrRefresh(ctx);
                     host.onStateMutated();
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(R.string.dialog_cancel, null)
                 .show();
     }
 
@@ -445,9 +447,9 @@ class PresetPanels {
         int pad = UiStyle.dp(ctx, 16);
         et.setPadding(pad, pad, pad, pad);
         new AlertDialog.Builder(ctx)
-                .setTitle("Rename Preset")
+                .setTitle(R.string.dialog_rename_title)
                 .setView(et)
-                .setPositiveButton("Rename", (d, w) -> {
+                .setPositiveButton(R.string.dialog_rename_confirm, (d, w) -> {
                     String name = et.getText().toString().trim();
                     if (!name.isEmpty()) {
                         p.name = name;
@@ -456,7 +458,7 @@ class PresetPanels {
                         host.onStateMutated();
                     }
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(R.string.dialog_cancel, null)
                 .show();
     }
 
@@ -467,9 +469,9 @@ class PresetPanels {
         grid.setGravity(Gravity.CENTER);
 
         AlertDialog dialog = new AlertDialog.Builder(ctx)
-                .setTitle("Neon Glow Color • " + p.name)
+                .setTitle(ctx.getString(R.string.dialog_color_title, p.name))
                 .setView(grid)
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(R.string.dialog_cancel, null)
                 .create();
 
         for (int color : EqStore.ACCENT_PALETTE) {

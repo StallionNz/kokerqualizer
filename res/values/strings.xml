@@ -1,0 +1,242 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App -->
+    <string name="app_name">Kokerqualizer</string>
+    <string name="media_listener_label">Kokerqualizer Media Control</string>
+
+    <!-- Notification channel -->
+    <string name="channel_name">Kokerqualizer Audio Engine</string>
+    <string name="channel_description">Active equalizer controls and background DSP status</string>
+
+    <!-- Permission rationale (audit P5-5) -->
+    <string name="perm_audio_title">Microphone access</string>
+    <string name="perm_audio_why">The microphone is used to draw the live spectrum, waveform and bass-reactive glow, and to measure your speakers in the Mic Measurement Assistant. Nothing is recorded, stored or sent anywhere.</string>
+    <string name="perm_audio_without">Without it the spectrum, wave and VU meter stay flat. The equalizer keeps working.</string>
+    <string name="perm_bt_title">Nearby devices access</string>
+    <string name="perm_bt_why">Kokerqualizer reads the name of the connected car stereo or speaker so it can apply your saved preset automatically. It never scans for or pairs devices.</string>
+    <string name="perm_bt_without">Automatic presets for your car stereo stay off. Everything else keeps working.</string>
+    <string name="perm_notif_title">Notification access</string>
+    <string name="perm_notif_why">The ongoing notification hosts the EQ bypass and previous/next controls, and keeps the audio engine visible while it runs.</string>
+    <string name="perm_notif_without">Background controls are unavailable. The equalizer still runs.</string>
+    <string name="perm_loc_title">Location access</string>
+    <string name="perm_loc_why">Car Mode shows a GPS speed pill and can raise the highway boost above 50 km/h. Location is read only while Car Mode is open and is never stored or sent anywhere.</string>
+    <string name="perm_loc_without">The speed pill and automatic highway boost stay off. Car Mode keeps working.</string>
+    <string name="perm_continue">Continue</string>
+    <string name="perm_not_now">Not now</string>
+    <string name="perm_open_settings">Open settings</string>
+    <string name="perm_denied_message">This permission was turned off. You can enable it in Settings, Apps, Kokerqualizer, Permissions.</string>
+    <string name="perm_settings_fallback">Open Settings, Apps, Kokerqualizer, Permissions</string>
+
+    <!-- Deck dialogs -->
+    <string name="dialog_fine_tune_title">Fine Tune • %1$s (±18.0 dB)</string>
+    <string name="dialog_solo_band">🎧 Solo %1$s Band</string>
+    <string name="dialog_soloing_band">🎧 SOLOING %1$s (Tap to Stop)</string>
+    <string name="dialog_apply">Apply</string>
+    <string name="dialog_cancel">Cancel</string>
+    <string name="dialog_slot_b_none">None (A vs Flat only)</string>
+    <string name="dialog_slot_b_title">Pick A/B/C Comparison Slot B</string>
+    <string name="dialog_slot_b_cleared">Slot B cleared</string>
+    <string name="dialog_slot_b_set">Slot B: %1$s — tap A/B/C to compare</string>
+    <string name="dialog_sleep_title">⏰ Sleep Timer  •  %1$s</string>
+    <string name="dialog_sleep_off">Off</string>
+    <string name="dialog_calibration_title">Calibration Complete! Save Preset</string>
+    <string name="dialog_calibration_apply">Create &amp; Apply</string>
+    <string name="dialog_calibration_default_name">Calibrated Speaker</string>
+    <string name="dialog_calibration_hint">Name your calibrated preset (e.g. My Car)</string>
+    <string name="status_calibrated_applied">Applied calibrated preset: %1$s</string>
+    <string name="dialog_restore_factory_title">Restore Factory Presets?</string>
+    <string name="dialog_restore_factory_message">Resets built-in presets to factory tuning and restores any deleted defaults. Your custom presets stay untouched.</string>
+    <string name="dialog_restore_factory_confirm">Restore</string>
+    <string name="dialog_import_code_title">Import 1-Line Preset Code</string>
+    <string name="dialog_import_code_hint">Paste KOKER1:... preset code</string>
+    <string name="dialog_import_apply">Import &amp; Apply</string>
+    <string name="dialog_tags_title">Tags &amp; Notes • %1$s</string>
+    <string name="dialog_tags_hint">Tags (e.g. #Car #Bass #Gym)</string>
+    <string name="dialog_notes_hint">Notes (e.g. Tuned for trunk sub at 70% vol)</string>
+    <string name="dialog_save_preset_title">Save Current Settings As Preset</string>
+    <string name="dialog_preset_name_hint">Preset name (e.g. Car Night Sub)</string>
+    <string name="dialog_default_preset_name">My Preset</string>
+    <string name="dialog_default_custom_name">Custom Preset</string>
+    <string name="dialog_preset_copy_suffix">%1$s Custom</string>
+    <string name="dialog_rename_title">Rename Preset</string>
+    <string name="dialog_rename_confirm">Rename</string>
+    <string name="dialog_save">Save</string>
+    <string name="dialog_color_title">Neon Glow Color • %1$s</string>
+    <string name="dialog_monogram_title">Custom Orb Monogram</string>
+    <string name="dialog_monogram_hint">1 letter or symbol (e.g. K, S, ⚡, ★)</string>
+    <string name="dialog_playlist_title">Add YouTube Playlist</string>
+    <string name="dialog_playlist_url_hint">Paste YouTube / YT Music playlist URL or ID</string>
+    <string name="dialog_playlist_name_hint">Optional name (auto-detected if blank)</string>
+    <string name="dialog_add_sync">Add &amp; Sync</string>
+    <string name="dialog_sleep_15">15 Minutes (fade out &amp; shut down)</string>
+    <string name="dialog_sleep_30">30 Minutes (fade out &amp; shut down)</string>
+    <string name="dialog_sleep_60">60 Minutes (fade out &amp; shut down)</string>
+    <string name="dialog_sleep_after_track">Stop After Current Track</string>
+    <string name="dialog_sleep_cancel">Cancel Sleep Timer</string>
+    <string name="status_sleep_15">Sleep timer set for 15 minutes</string>
+    <string name="status_sleep_30">Sleep timer set for 30 minutes</string>
+    <string name="status_sleep_60">Sleep timer set for 60 minutes</string>
+    <string name="status_sleep_after_track">Will stop &amp; exit after current track</string>
+    <string name="status_sleep_cancelled">Sleep timer cancelled</string>
+
+    <!-- Car Mode -->
+    <string name="car_title">CAR</string>
+    <string name="car_night_dim_on">🌙</string>
+    <string name="car_night_dim_off">☀</string>
+    <string name="car_night_dim_desc">Night dim</string>
+    <string name="car_gps_on">🛰 ON</string>
+    <string name="car_gps_off">🛰</string>
+    <string name="car_gps_desc">GPS speed and highway boost</string>
+    <string name="car_viz">VIZ</string>
+    <string name="car_viz_desc">Visualizer backdrop</string>
+    <string name="car_exit">EXIT</string>
+    <string name="car_stop_all">⏻</string>
+    <string name="car_stop_all_desc">Stop all music and exit</string>
+    <string name="car_eq_on">● EQ ON</string>
+    <string name="car_eq_bypass">○ BYPASS</string>
+    <string name="car_hwy_on">🛣 HWY ON</string>
+    <string name="car_hwy_off">🛣 HWY +3dB</string>
+    <string name="car_ab_flat">FLAT</string>
+    <string name="car_ab">A/B</string>
+    <string name="car_eq_on_short">● ON</string>
+    <string name="car_eq_off_short">○ OFF</string>
+    <string name="car_hwy_on_short">🛣 ON</string>
+    <string name="car_hwy_short">🛣 HWY</string>
+    <string name="car_bass_boost">BASS BOOST (%1$s)  •  %2$d%%</string>
+    <string name="car_bass_knob">BASS • %1$s</string>
+    <string name="car_media_warning">⚠ Tap to enable Media Access for external apps (or play YouTube in-app)</string>
+    <string name="car_media_ready">♪  Ready — Play music in Kokerqualizer or your app</string>
+    <string name="car_pause">⏸  PAUSE</string>
+    <string name="car_play">▶  PLAY</string>
+    <string name="car_prev">⏮  PREV</string>
+    <string name="car_play_pause">⏯  PLAY / PAUSE</string>
+    <string name="car_next">NEXT  ⏭</string>
+    <string name="car_prev_desc">Previous track</string>
+    <string name="car_play_pause_desc">Play or pause</string>
+    <string name="car_next_desc">Next track</string>
+    <string name="car_track_next">⏭ Next Track</string>
+    <string name="car_track_prev">⏮ Previous Track</string>
+    <string name="car_media_access_hint">Enable Kokerqualizer Media Control, then come back</string>
+    <string name="car_media_access_fallback">Open Android Settings → Notification access → Kokerqualizer</string>
+
+    <!-- Mic measurement assistant -->
+    <string name="measure_title">Mic Measurement Assistant</string>
+    <string name="measure_intro">Plays six seconds of pink noise through your speakers and listens on the microphone, then suggests a correction curve. Speaker, room and microphone all colour the result, so treat it as a coarse starting point rather than a calibrated measurement.</string>
+    <string name="measure_checklist">• Quiet room, engine and fans off.\n• Use speakers, not headphones.\n• Phone at the listening position, mic facing the speakers.\n• Volume at your normal listening level.</string>
+    <string name="measure_nothing_saved">Audio is analysed in memory and never written to storage; only the measured preset and a small history entry are saved on this device.</string>
+    <string name="measure_cut_only">Cut only (recommended)</string>
+    <string name="measure_flatten">Bypass the EQ while measuring</string>
+    <string name="measure_start">▶  START 6-SECOND MEASUREMENT</string>
+    <string name="measure_stop">■  STOP MEASUREMENT</string>
+    <string name="measure_ready">Ready</string>
+    <string name="measure_measuring">Playing pink noise and listening…</string>
+    <string name="measure_analyzing">Analysing…</string>
+    <string name="measure_quality_good">Good measurement</string>
+    <string name="measure_quality_quiet">Too quiet — raise the volume and try again</string>
+    <string name="measure_quality_clipped">Microphone clipped — lower the volume and try again</string>
+    <string name="measure_quality_short">Not enough audio captured — try again</string>
+    <string name="measure_quality_retry">The recording was not usable, so no curve was built. Fix the level or the room and measure again.</string>
+    <string name="measure_suggestion_title">Suggested correction</string>
+    <string name="measure_row_header">Measured response → suggested gain</string>
+    <string name="measure_suggestion_note">Cuts tame response peaks. Boosts stay off by default because they also amplify distortion and microphone error.</string>
+    <string name="measure_apply">Create measured preset</string>
+    <string name="measure_discard">Discard</string>
+    <string name="measure_permission_needed">A microphone is required to measure. Nothing is recorded.</string>
+    <string name="measure_err_recorder">Could not open the microphone.</string>
+    <string name="measure_err_track">Could not start the test signal.</string>
+    <string name="measure_err_unknown">Measurement failed. Try again.</string>
+    <string name="measure_not_applied">Measurement discarded.</string>
+    <string name="measure_preset_name">Measured</string>
+    <string name="measure_preset_note">Built from a 6-second pink-noise measurement. Speaker, room and microphone responses are mixed together; verify by ear and with A/B.</string>
+    <string name="measure_preset_created">Saved %1$s — compare it with A/B before keeping it.</string>
+    <string name="measure_history_title">SAVED MEASUREMENTS</string>
+    <string name="measure_history_detail">Cut %1$s dB • Boost %2$s dB</string>
+    <string name="measure_history_cut_only">cut-only</string>
+    <string name="measure_history_load">LOAD</string>
+    <string name="measure_history_compare">A/B</string>
+    <string name="measure_history_delete">✕</string>
+    <string name="measure_history_delete_desc">Remove from history</string>
+    <string name="measure_history_loaded">Loaded %1$s</string>
+    <string name="measure_history_compare_status">A/B ready: %1$s vs %2$s — tap A/B/C</string>
+    <string name="measure_history_compare_flat">A/B ready: %1$s vs flat — tap A/B/C</string>
+    <string name="measure_history_missing">That preset was deleted, so the history entry is stale</string>
+    <string name="measure_history_deleted">Removed from history</string>
+    <string name="measure_history_delete_title">Remove from history?</string>
+    <string name="measure_history_delete_msg">%1$s stays in your presets; only this history row is removed.</string>
+    <string name="measure_history_delete_confirm">Remove</string>
+
+    <!-- Panel search hints -->
+    <string name="preset_search_hint">Search presets or tags (#Car, #Bass)...</string>
+    <string name="autoeq_search_hint">Search Galaxy Buds, Sony XM, AirPods, JBL, Car...</string>
+    <string name="yt_track_search_hint">Filter tracks in %1$s...</string>
+
+    <!-- Status messages -->
+    <string name="status_export_saved_to">Saved to Downloads/Kokerqualizer/%1$s</string>
+    <string name="status_export_need_json">Use Export JSON to pick a folder on Android 9</string>
+    <string name="status_backup_failed">Backup failed: %1$s</string>
+    <string name="status_factory_restored">Restored %1$d factory presets!</string>
+    <string name="status_export_failed">Export failed</string>
+    <string name="status_export_done">Backup saved!</string>
+    <string name="status_export_failed_reason">Export failed: %1$s</string>
+    <string name="status_import_failed">Import failed: invalid JSON</string>
+    <string name="status_import_done">Imported %1$d preset(s)!</string>
+    <string name="status_backup_no_app">No app available to export backup</string>
+    <string name="status_file_picker_unavailable">File picker unavailable</string>
+    <string name="status_auto_trim">Auto-trimmed Preamp -2.0 dB to eliminate clipping!</string>
+    <string name="status_bubble_overlay_permission">Turn on \'Allow display over other apps\' for Kokerqualizer</string>
+    <string name="status_bubble_overlay_fallback">Enable \'Appear on top\' in Android Settings → Apps → Kokerqualizer</string>
+    <string name="status_bubble_on">Floating bubble companion ON</string>
+    <string name="status_bubble_off">Floating bubble hidden</string>
+    <string name="status_preset_locked">Preset locked — tap 🔒 Locked to unlock</string>
+    <string name="status_track_unavailable">Track unavailable — auto-skipping to next...</string>
+    <string name="status_sync_first">Tap ↻ Sync to load tracks first</string>
+    <string name="status_sync_done">Synced %1$d tracks!</string>
+    <string name="status_preset_copied">Copied 1-line preset code for %1$s!</string>
+    <string name="status_slot_b_cleared">Cleared A/B/C Slot B</string>
+    <string name="status_slot_b_set">Slot B set to %1$s (tap A/B to compare!)</string>
+    <string name="status_no_share_target">No share target available</string>
+    <string name="status_preset_imported">Imported preset: %1$s</string>
+    <string name="status_preset_code_invalid">Invalid preset code (needs KOKER1:...)</string>
+    <string name="status_autoeq_applied">Added &amp; applied Auto-EQ: %1$s</string>
+    <string name="status_rule_applied">Applied rule for %1$s</string>
+    <string name="status_playlist_id_missing">Couldn\'t find a playlist ID (needs ?list=...)</string>
+    <string name="status_queued_next">Queued next: %1$s (%2$d in queue)</string>
+    <string name="status_overlay_enable">Enable Appear on top in Settings → Apps → Kokerqualizer</string>
+    <string name="status_media_control_enable">Turn on Kokerqualizer Media Control</string>
+    <string name="status_notification_access">Open Settings → Notification access → Kokerqualizer</string>
+    <string name="status_sound_settings">Open Settings → Sounds and vibration</string>
+    <string name="status_allow_overlay">Allow \'Appear on top\' for Kokerqualizer</string>
+
+    <!-- Panel body copy: status, empty states and instructions -->
+    <string name="routing_active_output">Active Output:  %1$s</string>
+    <string name="routing_bt_permission">Grant Bluetooth permission so Kokerqualizer can list your paired car stereo and portable speakers for auto-start.</string>
+    <string name="routing_bt_empty">No paired Bluetooth devices found. Pair your car stereo or portable speaker in Android Bluetooth settings, then come back here to enable auto-start.</string>
+    <string name="routing_notif_needed">Needs Notification Access to detect which music app is playing.</string>
+    <string name="routing_hook_mode_desc">Dual Mode automatically hooks active music apps and falls back to Global Mix so YouTube, Spotify &amp; Chrome all stay tuned.</string>
+    <string name="calibration_guide">Play the reference tone on your car stereo, portable speaker, or headphones, then tap how loud it sounds compared to normal music. Kokerqualizer will auto-build a compensated preset.</string>
+    <string name="calibration_question">How does this frequency sound on your speakers?</string>
+    <string name="yt_empty_playlists">No YouTube playlists added yet. Tap \'+ Add YouTube Playlist\' above and paste any YouTube or YouTube Music playlist link (Public or Unlisted for live track sync, or turn on Full YouTube Web Mode to sign in for private playlists).</string>
+    <string name="yt_empty_tracks">No tracks synced yet. Tap \'↻ Sync Now\' above (make sure your playlist is Public or Unlisted).</string>
+    <string name="yt_recent_header">RECENTLY PLAYED (%1$d)  •  Long-press playlist tracks to Queue Next</string>
+
+    <!-- YouTube sync and playback status -->
+    <string name="status_sync_no_tracks">No tracks found. Make sure the playlist is Public or Unlisted (or use Full YT Mode to sign in).</string>
+    <string name="status_sync_failed">Sync failed: %1$s</string>
+    <string name="status_sync_network_error">Network error</string>
+    <string name="status_youtube_fallback_full_web">Label blocked embed — switched seamlessly to in-app YouTube view</string>
+
+    <!-- Widgets -->
+    <string name="widget_label">Kokerqualizer</string>
+    <string name="widget_orb_label">Kokerqualizer Orb (1x1)</string>
+    <string name="widget_title">KOKERQUALIZER</string>
+    <string name="widget_state_on">● ON</string>
+    <string name="widget_power_description">Turn equalizer on or off</string>
+    <string name="widget_state_off">○ OFF</string>
+    <string name="widget_prev">◀ PRESET</string>
+    <string name="widget_next">PRESET ▶</string>
+    <string name="widget_car">CAR</string>
+    <string name="widget_preset_fallback">Flat</string>
+    <string name="widget_mini_on">ON</string>
+    <string name="widget_mini_off">OFF</string>
+    <string name="widget_mini_letter">K</string>
+</resources>

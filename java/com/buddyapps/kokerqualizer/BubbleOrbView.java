@@ -101,6 +101,18 @@ public class BubbleOrbView extends View {
         specPaint.setStyle(Paint.Style.FILL);
 
         motes = createMotes();
+
+        // The orb is pure canvas, and it is the only control on screen while floating over
+        // another app, so it needs a spoken label (audit P3-1).
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        updateA11y();
+    }
+
+    private void updateA11y() {
+        setContentDescription("Kokerqualizer floating control. "
+                + (eqOn ? "Equalizer on. " : "Equalizer off. ")
+                + (open ? "Panel open. " : "")
+                + "Double-tap to open the equalizer.");
     }
 
     private DustMote[] createMotes() {
@@ -164,6 +176,7 @@ public class BubbleOrbView extends View {
         this.beatReactive = beatReact;
         this.monogram = EqStore.firstCodePoint(customLetter, "K");
         cachedW = -1; // refresh gradients
+        updateA11y();
         postInvalidate();
     }
 

@@ -23,6 +23,8 @@ import android.widget.TextView;
  * physics, landscape auto-tuck, idle fade, and coordinates the expandable mini-mixer popup.
  */
 public class BubbleOverlayManager {
+    private static final String TAG = "BubbleOverlay";
+
     private final Context ctx;
     private final WindowManager wm;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -109,6 +111,11 @@ public class BubbleOverlayManager {
                 if (!shown) show();
                 else refreshUi();
             } else {
+                if (s.bubbleEnabled) {
+                    // Audit P2-1: the orb used to vanish with no trace when the system
+                    // permission was missing, which reads as "the bubble is broken".
+                    KokerLog.w(TAG, "floating bubble is on but 'Appear on top' is not granted");
+                }
                 if (shown) hide();
             }
         });
@@ -185,8 +192,9 @@ public class BubbleOverlayManager {
                 shown = true;
                 refreshUi();
                 bumpOrbActivity();
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
                 shown = false;
+                KokerLog.w(TAG, "overlay window could not be added", t);
             }
         });
     }
@@ -301,8 +309,7 @@ public class BubbleOverlayManager {
                             && Math.abs((orbParams.x + orbSize * 0.5f) - dm.widthPixels * 0.5f) < UiStyle.dp(ctx, 85);
                     if (inDismissZone) {
                         UiStyle.hapticTick(view, ctx);
-                        EqStore.get(ctx).getSettings().bubbleEnabled = false;
-                        EqStore.get(ctx).save();
+                        EqStore.get(ctx).updateSettings(s -> s.bubbleEnabled = false);
                         hide();
                         Intent b = new Intent(EqService.ACTION_STATE_BROADCAST);
                         b.setPackage(ctx.getPackageName());
@@ -314,9 +321,12 @@ public class BubbleOverlayManager {
                     int tuckShift = isTuckedLandscape(s) ? Math.round(orbSize * 0.42f) : -UiStyle.dp(ctx, 2);
                     int targetX = snapRight ? (dm.widthPixels - orbSize + tuckShift) : -tuckShift;
                     animateOrbX(orbParams.x, targetX);
-                    s.bubbleRightEdge = snapRight;
-                    s.bubbleY = orbParams.y;
-                    EqStore.get(ctx).save();
+                    final boolean snapRightEdge = snapRight;
+                    final int restY = orbParams.y;
+                    EqStore.get(ctx).updateSettings(st -> {
+                        st.bubbleRightEdge = snapRightEdge;
+                        st.bubbleY = restY;
+                    });
                 }
                 return true;
             }
@@ -329,8 +339,7 @@ public class BubbleOverlayManager {
             popupCtrl.dispatchMediaControl(1);
         } else if (dtAction == EqStore.ORB_DT_TOGGLE_EQ) {
             EqStore store = EqStore.get(ctx);
-            store.getSettings().eqEnabled = !store.getSettings().eqEnabled;
-            store.save();
+            store.updateSettings(s -> s.eqEnabled = !s.eqEnabled);
             EqEngine.get(ctx).triggerSmoothRamp();
             EqService.startOrRefresh(ctx);
         } else if (dtAction == EqStore.ORB_DT_CAR) {
@@ -425,9 +434,10 @@ public class BubbleOverlayManager {
             popupCtrl.populatePopupContent();
             handler.removeCallbacks(nowPlayingTick);
             handler.postDelayed(nowPlayingTick, 250);
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
             expanded = false;
             popupCtrl.reset();
+            KokerLog.w(TAG, "orb popup window could not be added", t);
         }
     }
 

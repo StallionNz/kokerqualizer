@@ -77,25 +77,16 @@ public class YouTubePlayerView extends FrameLayout {
                 }
                 return super.onTouchEvent(event);
             }
-
-            @Override
-            protected void onWindowVisibilityChanged(int visibility) {
-                // Keep in-app YouTube audio playing smoothly when switching to Car Mode or other apps!
-                if (visibility != VISIBLE && isPlaying) {
-                    super.onWindowVisibilityChanged(VISIBLE);
-                } else {
-                    super.onWindowVisibilityChanged(visibility);
-                }
-            }
         };
         webView.setBackgroundColor(Color.BLACK);
         WebSettings ws = webView.getSettings();
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);
         ws.setMediaPlaybackRequiresUserGesture(false);
-        // Google's sign-in flow opens its account chooser via window.open(); without
-        // this, tapping "Next" silently does nothing in a WebView.
-        ws.setJavaScriptCanOpenWindowsAutomatically(true);
+        // Popups stay disabled (audit P1-3). Nothing here implements onCreateWindow, so a
+        // scripted window.open() is simply dropped instead of opening an unmanaged window;
+        // the sign-in fallback path (full web mode) does not need popups to work.
+        ws.setJavaScriptCanOpenWindowsAutomatically(false);
         ws.setLoadWithOverviewMode(true);
         ws.setUseWideViewPort(true);
         ws.setAllowFileAccess(false);
@@ -157,10 +148,30 @@ public class YouTubePlayerView extends FrameLayout {
             }
 
             @Override
+            public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+                super.doUpdateVisitedHistory(view, url, isReload);
+                // Re-assert the host allowlist on every committed navigation, not only on
+                // the interceptable ones (audit P1-3). A non-allowlisted HTTPS page that got
+                // this far is stopped and handed to the system browser instead.
+                if (url == null) return;
+                android.net.Uri uri = android.net.Uri.parse(url);
+                String scheme = uri.getScheme();
+                if (scheme == null || !"https".equalsIgnoreCase(scheme)) return;
+                if (isTrustedYouTubeHost(uri.getHost())) return;
+                view.stopLoading();
+                try {
+                    android.content.Intent ext =
+                            new android.content.Intent(android.content.Intent.ACTION_VIEW, uri);
+                    ext.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                    getContext().startActivity(ext);
+                } catch (Throwable ignored) {}
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
-                // Immediately flush cookies to disk so Google/YouTube sign-in is NEVER lost!
-                try { CookieManager.getInstance().flush(); } catch (Throwable ignored) {}
+                // Cookies are flushed on the host lifecycle (MainActivity onPause/onStop and
+                // shutdown), not in the page-render hot path (audit P1-4).
                 if ((fullWebMode || usingWebFallback) && url != null && url.contains("youtube.com")) {
                     if (listener != null && !url.contains("accounts.google.com")) {
                         listener.onWebUrlVisited(url);
@@ -386,15 +397,7 @@ public class YouTubePlayerView extends FrameLayout {
 
     /** Mobile watch URL. When {@code videoOnly}, the playlist query is omitted so YouTube does not render its list. */
     public static String watchUrl(String videoId, String playlistId, boolean videoOnly) {
-        String safeVid = sanitize(videoId);
-        String safePl = playlistId == null ? "" : sanitize(playlistId);
-        if (safeVid.isEmpty()) {
-            if (!videoOnly && !safePl.isEmpty()) return "https://m.youtube.com/playlist?list=" + safePl;
-            return "";
-        }
-        String url = "https://m.youtube.com/watch?v=" + safeVid;
-        if (!videoOnly && !safePl.isEmpty()) url += "&list=" + safePl;
-        return url;
+        return YouTubeUrls.watchUrl(videoId, playlistId, videoOnly);
     }
 
     public void setFullWebMode(boolean full) {
@@ -586,7 +589,7 @@ public class YouTubePlayerView extends FrameLayout {
     }
 
     private static String sanitize(String id) {
-        return id == null ? "" : id.replaceAll("[^A-Za-z0-9_-]", "");
+        return YouTubeUrls.sanitize(id);
     }
 
     private static boolean isTrustedYouTubeHost(String host) {
@@ -684,7 +687,8 @@ public class YouTubePlayerView extends FrameLayout {
                     webView.loadUrl(url);
                     if (listener != null) {
                         listener.onPlaybackStateChanged(true);
-                        listener.onFallbackToFullWeb("Label blocked embed — switched seamlessly to in-app YouTube view");
+                        listener.onFallbackToFullWeb(
+                                getContext().getString(R.string.status_youtube_fallback_full_web));
                     }
                 } else if (code == 2 || code == 5 || code == 100) {
                     if (listener != null) listener.onTrackUnavailable(code);

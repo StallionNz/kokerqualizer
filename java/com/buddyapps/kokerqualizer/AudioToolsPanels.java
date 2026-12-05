@@ -1,16 +1,21 @@
 package com.buddyapps.kokerqualizer;
 
+import android.Manifest;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.SeekBar;
 import android.widget.TextView;
-import android.widget.Toast;
 
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -218,6 +223,430 @@ class AudioToolsPanels {
         return wrap;
     }
 
+    /**
+     * Microphone measurement assistant (post-audit feature; see docs/ARCHITECTURE.md).
+     *
+     * <p>Plays pink noise, records it, and turns the difference between what went out and what came
+     * back into a conservative correction curve. The result is applied as a new preset, never over
+     * the current one, so the user can A/B it. The panel owns no audio objects: the session does,
+     * and it is stopped by the navigation controller when the panel closes.
+     */
+    static View buildMeasurementPanel(Context ctx, DrawerPanels.Host host) {
+        EqStore store = EqStore.get(ctx);
+        EqStore.EqPreset active = store.getActivePreset();
+        int accent = active != null ? active.accentColor : EqStore.DEFAULT_ACCENT;
+
+        LinearLayout wrap = new LinearLayout(ctx);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout card = DrawerPanels.makeCard(ctx, accent);
+
+        TextView title = new TextView(ctx);
+        title.setText(R.string.measure_title);
+        title.setTextColor(accent);
+        title.setTextSize(19f);
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        card.addView(title);
+
+        card.addView(bodyText(ctx, ctx.getString(R.string.measure_intro)));
+
+        TextView checklist = bodyText(ctx, ctx.getString(R.string.measure_checklist));
+        checklist.setPadding(0, UiStyle.dp(ctx, 10), 0, UiStyle.dp(ctx, 8));
+        card.addView(checklist);
+
+        TextView privacy = bodyText(ctx, ctx.getString(R.string.measure_nothing_saved));
+        privacy.setTextColor(UiStyle.TEXT_MUTED);
+        card.addView(privacy);
+
+        final LinearLayout resultCard = new LinearLayout(ctx);
+        resultCard.setOrientation(LinearLayout.VERTICAL);
+        resultCard.setVisibility(View.GONE);
+        resultCard.setPadding(0, UiStyle.dp(ctx, 14), 0, 0);
+
+        final MeasurementAnalyzer.Result[] lastResult = new MeasurementAnalyzer.Result[]{null};
+        final boolean[] cutOnly = new boolean[]{true};
+        final boolean[] flatten = new boolean[]{true};
+        DrawerPanels.addSettingSwitch(ctx, card, ctx.getString(R.string.measure_cut_only), true,
+                v -> {
+                    cutOnly[0] = v;
+                    if (lastResult[0] != null) {
+                        renderMeasurementResult(ctx, host, store, resultCard, lastResult[0], v, accent);
+                    }
+                });
+        DrawerPanels.addSettingSwitch(ctx, card, ctx.getString(R.string.measure_flatten), true,
+                v -> flatten[0] = v);
+
+        final ProgressBar progress = new ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setMax(100);
+        progress.setProgress(0);
+        progress.setVisibility(View.GONE);
+        LinearLayout.LayoutParams progLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, UiStyle.dp(ctx, 6));
+        progLp.topMargin = UiStyle.dp(ctx, 12);
+        card.addView(progress, progLp);
+
+        final TextView status = new TextView(ctx);
+        status.setText(R.string.measure_ready);
+        status.setTextColor(UiStyle.TEXT_SECONDARY);
+        status.setTextSize(13f);
+        status.setPadding(0, UiStyle.dp(ctx, 12), 0, UiStyle.dp(ctx, 4));
+        card.addView(status);
+
+        final TextView action = new TextView(ctx);
+        action.setTextSize(15f);
+        action.setTypeface(null, android.graphics.Typeface.BOLD);
+        action.setGravity(Gravity.CENTER);
+        action.setPadding(0, UiStyle.dp(ctx, 14), 0, UiStyle.dp(ctx, 14));
+        LinearLayout.LayoutParams actLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        actLp.topMargin = UiStyle.dp(ctx, 10);
+        card.addView(action, actLp);
+
+        card.addView(resultCard);
+
+        final boolean[] running = new boolean[]{host.isMicMeasurementRunning()};
+        final Runnable[] render = new Runnable[1];
+        render[0] = () -> {
+            action.setText(running[0] ? R.string.measure_stop : R.string.measure_start);
+            action.setTextColor(running[0] ? 0xFFFF5252 : accent);
+            action.setBackground(UiStyle.roundRect(
+                    running[0] ? 0x33FF1744 : EqStore.withAlpha(accent, 38),
+                    running[0] ? 0xFFFF5252 : accent,
+                    UiStyle.dp(ctx, 1.5f), UiStyle.dp(ctx, 16)));
+        };
+        render[0].run();
+
+        final MicMeasurementSession.Listener listener = new MicMeasurementSession.Listener() {
+            @Override public void onProgress(int percent, int stage) {
+                running[0] = true;
+                progress.setVisibility(View.VISIBLE);
+                progress.setProgress(percent);
+                status.setText(stage == MicMeasurementSession.STAGE_ANALYZING
+                        ? R.string.measure_analyzing : R.string.measure_measuring);
+                render[0].run();
+            }
+
+            @Override public void onResult(MeasurementAnalyzer.Result result) {
+                running[0] = false;
+                lastResult[0] = result;
+                progress.setVisibility(View.GONE);
+                status.setText(qualityText(ctx, result));
+                render[0].run();
+                renderMeasurementResult(ctx, host, store, resultCard, result, cutOnly[0], accent);
+            }
+
+            @Override public void onError(int code) {
+                running[0] = false;
+                progress.setVisibility(View.GONE);
+                status.setText(errorText(ctx, code));
+                render[0].run();
+            }
+        };
+
+        action.setOnClickListener(v -> {
+            UiStyle.hapticTick(v, ctx);
+            if (host.isMicMeasurementRunning()) {
+                host.stopMicMeasurement();
+                running[0] = false;
+                progress.setVisibility(View.GONE);
+                status.setText(R.string.measure_ready);
+                render[0].run();
+                return;
+            }
+            if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                    != PackageManager.PERMISSION_GRANTED) {
+                status.setText(R.string.measure_permission_needed);
+                host.requestAudioPermission();
+                return;
+            }
+            lastResult[0] = null;
+            resultCard.removeAllViews();
+            resultCard.setVisibility(View.GONE);
+            progress.setProgress(0);
+            progress.setVisibility(View.VISIBLE);
+            status.setText(R.string.measure_measuring);
+            running[0] = true;
+            render[0].run();
+            if (!host.startMicMeasurement(listener, flatten[0])) {
+                running[0] = false;
+                progress.setVisibility(View.GONE);
+                status.setText(R.string.measure_permission_needed);
+                render[0].run();
+            }
+        });
+
+        wrap.addView(card);
+
+        final LinearLayout historyCard = new LinearLayout(ctx);
+        historyCard.setOrientation(LinearLayout.VERTICAL);
+        final Runnable[] rebuildHistory = new Runnable[1];
+        rebuildHistory[0] = () -> rebuildMeasurementHistory(
+                ctx, host, store, historyCard, accent, () -> rebuildHistory[0].run());
+        rebuildHistory[0].run();
+        LinearLayout.LayoutParams historyLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        historyLp.topMargin = UiStyle.dp(ctx, 12);
+        wrap.addView(historyCard, historyLp);
+        return wrap;
+    }
+
+    private static void renderMeasurementResult(Context ctx, DrawerPanels.Host host, EqStore store,
+                                                LinearLayout resultCard, MeasurementAnalyzer.Result result,
+                                                boolean cutOnly, int accent) {
+        resultCard.removeAllViews();
+        resultCard.setVisibility(View.VISIBLE);
+
+        if (!result.usable) {
+            resultCard.addView(bodyText(ctx, ctx.getString(R.string.measure_quality_retry)));
+            return;
+        }
+
+        TextView head = new TextView(ctx);
+        head.setText(R.string.measure_suggestion_title);
+        head.setTextColor(accent);
+        head.setTextSize(14.5f);
+        head.setTypeface(null, android.graphics.Typeface.BOLD);
+        resultCard.addView(head);
+
+        TextView rowHeader = new TextView(ctx);
+        rowHeader.setText(R.string.measure_row_header);
+        rowHeader.setTextColor(UiStyle.TEXT_MUTED);
+        rowHeader.setTextSize(11.5f);
+        rowHeader.setPadding(0, UiStyle.dp(ctx, 4), 0, UiStyle.dp(ctx, 2));
+        resultCard.addView(rowHeader);
+
+        final float[] gains = MeasurementAnalyzer.safeCorrection(
+                result.measuredDb, result.centersHz, cutOnly,
+                MeasurementAnalyzer.MAX_BAND_DB, MeasurementAnalyzer.MAX_TOTAL_BOOST_DB);
+
+        int count = Math.min(result.centersHz.length, EqStore.ISO_LABELS_10.length);
+        for (int i = 0; i < count; i++) {
+            TextView row = new TextView(ctx);
+            row.setText(String.format(Locale.US, "%s Hz   %+.1f → %+.1f dB",
+                    EqStore.ISO_LABELS_10[i], result.measuredDb[i], gains[i]));
+            row.setTextColor(gains[i] < 0f ? 0xFFFF8A80 : (gains[i] > 0f ? accent : UiStyle.TEXT_SECONDARY));
+            row.setTextSize(13.5f);
+            row.setPadding(0, UiStyle.dp(ctx, 4), 0, UiStyle.dp(ctx, 4));
+            resultCard.addView(row);
+        }
+
+        TextView note = bodyText(ctx, ctx.getString(R.string.measure_suggestion_note));
+        note.setTextColor(UiStyle.TEXT_MUTED);
+        note.setPadding(0, UiStyle.dp(ctx, 8), 0, UiStyle.dp(ctx, 4));
+        resultCard.addView(note);
+
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rowLp.topMargin = UiStyle.dp(ctx, 10);
+
+        TextView apply = UiStyle.makePill(ctx, ctx.getString(R.string.measure_apply), true, accent);
+        apply.setTextSize(13.5f);
+        apply.setOnClickListener(v -> {
+            UiStyle.hapticTick(v, ctx);
+            String stamp = new SimpleDateFormat("HH:mm", Locale.US).format(new Date());
+            EqStore.EqPreset preset = new EqStore.EqPreset();
+            preset.id = "meas_" + UUID.randomUUID().toString().substring(0, 8);
+            preset.name = ctx.getString(R.string.measure_preset_name) + " " + stamp;
+            preset.accentColor = accent;
+            preset.builtIn = false;
+            preset.favorite = false;
+            preset.pinnedCar = false;
+            preset.punchMbc = 0f;
+            preset.limiter = 65f;
+            preset.tags = "#Measured";
+            preset.notes = ctx.getString(R.string.measure_preset_note);
+            for (int i = 0; i < 10; i++) {
+                preset.bands10[i] = roundHalf(MeasurementAnalyzer.gainsAt(
+                        result.centersHz, gains, EqStore.ISO_CENTERS[i]));
+            }
+            for (int i = 0; i < 15; i++) {
+                preset.bands15[i] = roundHalf(MeasurementAnalyzer.gainsAt(
+                        result.centersHz, gains, EqStore.PRO15_CENTERS[i]));
+            }
+            EqStore.EqPreset before = store.getActivePreset();
+            store.addOrUpdatePreset(preset);
+            store.setActivePreset(preset.id);
+            MeasurementHistory.record(ctx, preset.id, preset.name,
+                    before != null ? before.id : null, cutOnly,
+                    result.peakCutDb(), result.peakBoostDb());
+            EqEngine.get(ctx).setAbFlatCompare(false);
+            EqService.startOrRefresh(ctx);
+            KokerStatus.showLong(ctx, ctx.getString(R.string.measure_preset_created, preset.name));
+            host.closePanel();
+        });
+        row.addView(apply);
+
+        row.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
+
+        TextView discard = UiStyle.makePill(ctx, ctx.getString(R.string.measure_discard), false, accent);
+        discard.setTextSize(13.5f);
+        discard.setOnClickListener(v -> {
+            UiStyle.hapticTick(v, ctx);
+            resultCard.removeAllViews();
+            resultCard.setVisibility(View.GONE);
+            KokerStatus.show(ctx, R.string.measure_not_applied);
+        });
+        row.addView(discard);
+        resultCard.addView(row, rowLp);
+    }
+
+    /**
+     * Recent measurements, newest first. Each row can reload the preset or arm an A/B comparison
+     * against the preset that was active before the measurement. Rows are reconciled with the live
+     * library first, so a rename shows the new name and a deleted preset drops its row instead of
+     * leaving a dead entry behind.
+     */
+    private static void rebuildMeasurementHistory(Context ctx, DrawerPanels.Host host, EqStore store,
+                                                  LinearLayout card, int accent, Runnable rebuild) {
+        card.removeAllViews();
+        // Renames and deletions happen in the preset library, so resolve identity here rather than
+        // trusting the names and ids copied when the measurement was recorded.
+        List<MeasurementHistory.Entry> entries = MeasurementHistory.sync(ctx, store);
+        if (entries.isEmpty()) {
+            card.setVisibility(View.GONE);
+            return;
+        }
+        card.setVisibility(View.VISIBLE);
+
+        LinearLayout inner = DrawerPanels.makeCard(ctx, accent);
+        TextView title = new TextView(ctx);
+        title.setText(R.string.measure_history_title);
+        title.setTextColor(accent);
+        title.setTextSize(14.5f);
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        inner.addView(title);
+
+        for (final MeasurementHistory.Entry e : entries) {
+            String when = new SimpleDateFormat("MMM d • HH:mm", Locale.getDefault())
+                    .format(new Date(e.atMs));
+
+            TextView head = new TextView(ctx);
+            head.setText(e.presetName + "  •  " + when);
+            head.setTextColor(UiStyle.TEXT_PRIMARY);
+            head.setTextSize(14f);
+            head.setTypeface(null, android.graphics.Typeface.BOLD);
+            head.setPadding(0, UiStyle.dp(ctx, 12), 0, 0);
+            inner.addView(head);
+
+            String detail = ctx.getString(R.string.measure_history_detail,
+                    String.format(Locale.US, "%+.1f", e.peakCutDb),
+                    String.format(Locale.US, "%+.1f", e.peakBoostDb));
+            if (e.cutOnly) detail += "  •  " + ctx.getString(R.string.measure_history_cut_only);
+            TextView meta = new TextView(ctx);
+            meta.setText(detail);
+            meta.setTextColor(UiStyle.TEXT_MUTED);
+            meta.setTextSize(12f);
+            inner.addView(meta);
+
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rowLp.topMargin = UiStyle.dp(ctx, 6);
+
+            TextView load = UiStyle.makePill(ctx, ctx.getString(R.string.measure_history_load), false, accent);
+            load.setTextSize(12f);
+            load.setOnClickListener(v -> {
+                UiStyle.hapticTick(v, ctx);
+                if (store.findPreset(e.presetId) == null) {
+                    KokerStatus.show(ctx, R.string.measure_history_missing);
+                    return;
+                }
+                store.setActivePreset(e.presetId);
+                EqEngine.get(ctx).setAbFlatCompare(false);
+                EqService.startOrRefresh(ctx);
+                KokerStatus.showLong(ctx, ctx.getString(R.string.measure_history_loaded, e.presetName));
+                host.closePanel();
+            });
+            row.addView(load, UiStyle.wrapLp(0, UiStyle.dp(ctx, 6)));
+
+            TextView compare = UiStyle.makePill(ctx, ctx.getString(R.string.measure_history_compare), false, accent);
+            compare.setTextSize(12f);
+            compare.setOnClickListener(v -> {
+                UiStyle.hapticTick(v, ctx);
+                if (store.findPreset(e.presetId) == null) {
+                    KokerStatus.show(ctx, R.string.measure_history_missing);
+                    return;
+                }
+                EqStore.EqPreset before = e.beforePresetId != null
+                        ? store.findPreset(e.beforePresetId) : null;
+                store.setActivePreset(e.presetId);
+                store.updateSettings(s -> s.comparePresetId = before != null ? before.id : null);
+                EqEngine.get(ctx).setAbFlatCompare(false);
+                EqService.startOrRefresh(ctx);
+                KokerStatus.showLong(ctx, before != null
+                        ? ctx.getString(R.string.measure_history_compare_status, e.presetName, before.name)
+                        : ctx.getString(R.string.measure_history_compare_flat, e.presetName));
+                host.closePanel();
+            });
+            row.addView(compare, UiStyle.wrapLp(0, UiStyle.dp(ctx, 6)));
+
+            row.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
+
+            TextView remove = UiStyle.makePill(ctx, ctx.getString(R.string.measure_history_delete), false, 0xFFFF5252);
+            remove.setTextSize(12f);
+            remove.setContentDescription(ctx.getString(R.string.measure_history_delete_desc));
+            remove.setOnClickListener(v -> {
+                UiStyle.hapticTick(v, ctx);
+                new AlertDialog.Builder(ctx)
+                        .setTitle(R.string.measure_history_delete_title)
+                        .setMessage(ctx.getString(R.string.measure_history_delete_msg, e.presetName))
+                        .setPositiveButton(R.string.measure_history_delete_confirm, (d, w) -> {
+                            MeasurementHistory.remove(ctx, e.id);
+                            rebuild.run();
+                            KokerStatus.show(ctx, R.string.measure_history_deleted);
+                        })
+                        .setNegativeButton(R.string.dialog_cancel, null)
+                        .show();
+            });
+            row.addView(remove);
+
+            inner.addView(row, rowLp);
+        }
+        card.addView(inner);
+    }
+
+    private static float roundHalf(float v) {
+        return Math.round(v * 2f) / 2f;
+    }
+
+    private static TextView bodyText(Context ctx, String text) {
+        TextView tv = new TextView(ctx);
+        tv.setText(text);
+        tv.setTextColor(UiStyle.TEXT_SECONDARY);
+        tv.setTextSize(12.5f);
+        tv.setLineSpacing(0f, 1.12f);
+        tv.setPadding(0, UiStyle.dp(ctx, 8), 0, 0);
+        return tv;
+    }
+
+    private static String qualityText(Context ctx, MeasurementAnalyzer.Result result) {
+        switch (result.quality()) {
+            case MeasurementAnalyzer.QUALITY_TOO_QUIET:
+                return ctx.getString(R.string.measure_quality_quiet);
+            case MeasurementAnalyzer.QUALITY_CLIPPED:
+                return ctx.getString(R.string.measure_quality_clipped);
+            case MeasurementAnalyzer.QUALITY_SHORT:
+                return ctx.getString(R.string.measure_quality_short);
+            default:
+                return ctx.getString(R.string.measure_quality_good);
+        }
+    }
+
+    private static String errorText(Context ctx, int code) {
+        switch (code) {
+            case MicMeasurementSession.ERROR_PERMISSION:
+                return ctx.getString(R.string.measure_permission_needed);
+            case MicMeasurementSession.ERROR_RECORDER:
+                return ctx.getString(R.string.measure_err_recorder);
+            case MicMeasurementSession.ERROR_TRACK:
+                return ctx.getString(R.string.measure_err_track);
+            default:
+                return ctx.getString(R.string.measure_err_unknown);
+        }
+    }
+
     static View buildCalibrationPanel(Context ctx, DrawerPanels.Host host, int[] stepRef, float[] offsetsRef) {
         EqStore store = EqStore.get(ctx);
         EqStore.EqPreset active = store.getActivePreset();
@@ -248,7 +677,7 @@ class AudioToolsPanels {
         card.addView(freqTv);
 
         TextView guideTv = new TextView(ctx);
-        guideTv.setText("Play the reference tone on your car stereo, portable speaker, or headphones, then tap how loud it sounds compared to normal music. Kokerqualizer will auto-build a compensated preset.");
+        guideTv.setText(R.string.calibration_guide);
         guideTv.setTextColor(UiStyle.TEXT_SECONDARY);
         guideTv.setTextSize(12.5f);
         card.addView(guideTv);
@@ -303,7 +732,7 @@ class AudioToolsPanels {
         card.addView(volSeek);
 
         TextView qLbl = new TextView(ctx);
-        qLbl.setText("How does this frequency sound on your speakers?");
+        qLbl.setText(R.string.calibration_question);
         qLbl.setTextColor(UiStyle.TEXT_PRIMARY);
         qLbl.setTextSize(13.5f);
         qLbl.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -376,19 +805,19 @@ class AudioToolsPanels {
     private static void finalizeCalibrationPreset(Context ctx, EqStore store, float[] offsets,
                                                   int[] stepRef, DrawerPanels.Host host) {
         EditText et = new EditText(ctx);
-        et.setText("Calibrated Speaker");
-        et.setHint("Name your calibrated preset (e.g. My Car)");
+        et.setText(R.string.dialog_calibration_default_name);
+        et.setHint(R.string.dialog_calibration_hint);
         et.setTextColor(UiStyle.TEXT_PRIMARY);
         et.setHintTextColor(UiStyle.TEXT_MUTED);
         int pad = UiStyle.dp(ctx, 16);
         et.setPadding(pad, pad, pad, pad);
 
         new AlertDialog.Builder(ctx)
-                .setTitle("Calibration Complete! Save Preset")
+                .setTitle(R.string.dialog_calibration_title)
                 .setView(et)
-                .setPositiveButton("Create & Apply", (d, w) -> {
+                .setPositiveButton(R.string.dialog_calibration_apply, (d, w) -> {
                     String name = et.getText().toString().trim();
-                    if (name.isEmpty()) name = "Calibrated Speaker";
+                    if (name.isEmpty()) name = ctx.getString(R.string.dialog_calibration_default_name);
                     EqStore.EqPreset p = new EqStore.EqPreset();
                     p.id = "cal_" + UUID.randomUUID().toString().substring(0, 8);
                     p.name = name;
@@ -410,10 +839,10 @@ class AudioToolsPanels {
                     EqService.startOrRefresh(ctx);
                     stepRef[0] = 0;
                     for (int k = 0; k < offsets.length; k++) offsets[k] = 0f;
-                    Toast.makeText(ctx, "Applied calibrated preset: " + name, Toast.LENGTH_LONG).show();
+                    KokerStatus.showLong(ctx, ctx.getString(R.string.status_calibrated_applied, name));
                     host.closePanel();
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(R.string.dialog_cancel, null)
                 .show();
     }
 

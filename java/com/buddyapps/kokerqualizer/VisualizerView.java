@@ -49,6 +49,9 @@ public class VisualizerView extends View {
 
     public VisualizerView(Context context) {
         super(context);
+        // Decorative: a screen reader should not stop on a 60 fps spectrum drawing when the
+        // same information is available from the transport controls (audit P3-1).
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         gridPaint.setColor(0x18FFFFFF);
         gridPaint.setStrokeWidth(UiStyle.dpf(context, 0.8f));
 

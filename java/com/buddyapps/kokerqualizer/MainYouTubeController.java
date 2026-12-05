@@ -8,13 +8,10 @@ import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import android.os.Handler;
 import android.os.Looper;
@@ -62,7 +59,6 @@ class MainYouTubeController {
     private boolean ytSyncing = false;
     private boolean videoHeightPending = false;
     private final Handler ytWebSaveHandler = new Handler(Looper.getMainLooper());
-    private final ExecutorService ytSaveExecutor = Executors.newSingleThreadExecutor();
     private final Runnable ytWebSaveTask;
 
     private final Runnable ytPeriodicSync = new Runnable() {
@@ -80,7 +76,7 @@ class MainYouTubeController {
         this.store = store;
         this.ytStore = ytStore;
         this.host = host;
-        this.ytWebSaveTask = () -> ytSaveExecutor.execute(this.ytStore::save);
+        this.ytWebSaveTask = () -> KokerWork.submit(this.ytStore::save);
     }
 
     View buildCard() {
@@ -190,7 +186,7 @@ class MainYouTubeController {
 
             @Override
             public void onFallbackToFullWeb(String reason) {
-                Toast.makeText(activity, reason, Toast.LENGTH_SHORT).show();
+                KokerStatus.show(activity, reason);
             }
 
             @Override
@@ -207,7 +203,7 @@ class MainYouTubeController {
             @Override
             public void onTrackUnavailable(int errorCode) {
                 if (++consecutiveYtErrors <= 4) {
-                    Toast.makeText(activity, "Track unavailable — auto-skipping to next...", Toast.LENGTH_SHORT).show();
+                    KokerStatus.show(activity, R.string.status_track_unavailable);
                     stepTrack(1);
                 }
             }
@@ -379,8 +375,7 @@ class MainYouTubeController {
     void destroy() {
         ytAutoSyncHandler.removeCallbacksAndMessages(null);
         ytWebSaveHandler.removeCallbacks(ytWebSaveTask);
-        ytSaveExecutor.execute(ytStore::save);
-        ytSaveExecutor.shutdown();
+        KokerWork.submit(ytStore::save);
         YouTubePlayerView.setActiveRemoteBridge(null);
         if (ytPlayerView != null) ytPlayerView.destroyPlayer();
     }
@@ -553,7 +548,7 @@ class MainYouTubeController {
         }
         YouTubeStore.SavedPlaylist pl = ytStore.getActivePlaylist();
         if (pl == null || pl.tracks.isEmpty()) {
-            Toast.makeText(activity, "Tap ↻ Sync to load tracks first", Toast.LENGTH_SHORT).show();
+            KokerStatus.show(activity, R.string.status_sync_first);
             return;
         }
         int n = pl.tracks.size();
@@ -590,17 +585,22 @@ class MainYouTubeController {
                     }
                 }
                 if (showToast) {
-                    Toast.makeText(activity, "Synced " + tracks.size() + " tracks!", Toast.LENGTH_SHORT).show();
+                    KokerStatus.show(activity, activity.getString(R.string.status_sync_done, tracks.size()));
                 }
                 host.onRefreshDeckRequested();
             }
 
             @Override
-            public void onError(String message) {
+            public void onError(boolean noTracks, String detail) {
                 ytSyncing = false;
                 if (host.isHostDestroyed()) return;
                 if (showToast) {
-                    Toast.makeText(activity, message, Toast.LENGTH_LONG).show();
+                    String text = noTracks
+                            ? activity.getString(R.string.status_sync_no_tracks)
+                            : activity.getString(R.string.status_sync_failed,
+                                    detail != null ? detail
+                                            : activity.getString(R.string.status_sync_network_error));
+                    KokerStatus.showLong(activity, text);
                 }
                 refreshCard();
             }

@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Compile, test, package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install platform and build-tools
+        run: |
+          COMPILE_SDK="$(sed -n 's/^compileSdk=//p' app.properties | tail -n1)"
+          sdkmanager --install "platforms;android-${COMPILE_SDK}" "build-tools;36.0.0" | tail -n 5
+
+      - name: Cache debug keystore (keeps the artifact signature stable across runs)
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-keystore-v1
+
+      - name: Build (writes build/gen/R.java, build/*.apk, build/SHA256SUMS.txt)
+        run: ./build-apk.sh
+
+      - name: Compile with all warnings
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
+          COMPILE_SDK="$(sed -n 's/^compileSdk=//p' app.properties | tail -n1)"
+          javac --release 8 -Xlint:all -Xlint:-options -encoding UTF-8 \
+            -classpath "$SDK_ROOT/platforms/android-$COMPILE_SDK/android.jar" \
+            -d build/lint $(find java build/gen -name '*.java' | sort)
+
+      - name: Verify README support matrix
+        run: ./tools/readme-versions.sh --check
+
+      - name: Run unit test harness
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
+          COMPILE_SDK="$(sed -n 's/^compileSdk=//p' app.properties | tail -n1)"
+          PLATFORM="$SDK_ROOT/platforms/android-$COMPILE_SDK/android.jar"
+          mkdir -p build/test
+          javac --release 8 -Xlint:-options -encoding UTF-8 -classpath "$PLATFORM" -d build/test \
+            java/com/buddyapps/kokerqualizer/EqStore.java \
+            java/com/buddyapps/kokerqualizer/KokerLog.java \
+            java/com/buddyapps/kokerqualizer/AutoEqCatalog.java \
+            java/com/buddyapps/kokerqualizer/MeasurementAnalyzer.java \
+            java/com/buddyapps/kokerqualizer/YouTubeStore.java \
+            java/com/buddyapps/kokerqualizer/YouTubePlaylistSync.java \
+            java/com/buddyapps/kokerqualizer/YouTubeUrls.java \
+            java/com/buddyapps/kokerqualizer/KokerWork.java \
+            tests/android/util/Base64.java tests/KokerUnitTests.java
+          java -cp "build/test:$PLATFORM" com.buddyapps.kokerqualizer.KokerUnitTests
+
+      - name: Upload APK and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: kokerqualizer-apk
+          path: |
+            build/*.apk
+            build/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14

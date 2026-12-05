@@ -24,8 +24,7 @@ public class EqTileService extends TileService {
     public void onClick() {
         super.onClick();
         EqStore store = EqStore.get(this);
-        store.getSettings().eqEnabled = !store.getSettings().eqEnabled;
-        store.save();
+        store.updateSettings(s -> s.eqEnabled = !s.eqEnabled);
         EqService.startOrRefresh(this);
         syncTile();
     }

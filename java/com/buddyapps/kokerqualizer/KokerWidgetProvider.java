@@ -8,10 +8,15 @@ import android.content.Context;
 import android.content.Intent;
 import android.widget.RemoteViews;
 
+import java.util.HashMap;
+
 public class KokerWidgetProvider extends AppWidgetProvider {
     public static final String ACTION_TOGGLE = "com.buddyapps.kokerqualizer.WIDGET_TOGGLE";
     public static final String ACTION_PREV = "com.buddyapps.kokerqualizer.WIDGET_PREV";
     public static final String ACTION_NEXT = "com.buddyapps.kokerqualizer.WIDGET_NEXT";
+
+    /** Last state actually pushed, per widget instance (audit P5-1). */
+    private static final HashMap<Integer, String> LAST_STATE = new HashMap<>();
 
     public static void updateAll(Context ctx) {
         try {
@@ -19,7 +24,7 @@ public class KokerWidgetProvider extends AppWidgetProvider {
             int[] ids = mgr.getAppWidgetIds(new ComponentName(ctx, KokerWidgetProvider.class));
             if (ids != null && ids.length > 0) {
                 for (int id : ids) {
-                    updateSingle(ctx, mgr, id);
+                    updateSingle(ctx, mgr, id, false);
                 }
             }
         } catch (Throwable ignored) {}
@@ -28,8 +33,14 @@ public class KokerWidgetProvider extends AppWidgetProvider {
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
         for (int id : appWidgetIds) {
-            updateSingle(context, appWidgetManager, id);
+            updateSingle(context, appWidgetManager, id, true);
         }
+    }
+
+    @Override
+    public void onDeleted(Context context, int[] appWidgetIds) {
+        for (int id : appWidgetIds) LAST_STATE.remove(id);
+        super.onDeleted(context, appWidgetIds);
     }
 
     @Override
@@ -40,8 +51,7 @@ public class KokerWidgetProvider extends AppWidgetProvider {
         if (!WidgetActionAuth.isAuthorized(context, intent)) return;
         EqStore store = EqStore.get(context);
         if (ACTION_TOGGLE.equals(a)) {
-            store.getSettings().eqEnabled = !store.getSettings().eqEnabled;
-            store.save();
+            store.updateSettings(s -> s.eqEnabled = !s.eqEnabled);
             EqService.startOrRefresh(context);
             updateAll(context);
             KokerMiniWidgetProvider.updateAll(context);
@@ -60,15 +70,24 @@ public class KokerWidgetProvider extends AppWidgetProvider {
         }
     }
 
-    private static void updateSingle(Context ctx, AppWidgetManager mgr, int widgetId) {
+    private static void updateSingle(Context ctx, AppWidgetManager mgr, int widgetId, boolean force) {
         EqStore store = EqStore.get(ctx);
         boolean on = store.getSettings().eqEnabled;
         EqStore.EqPreset p = store.getActivePreset();
         int accent = p != null ? p.accentColor : UiStyle.ACCENT_GREEN;
+        String presetName = p != null && p.name != null && !p.name.isEmpty()
+                ? p.name
+                : ctx.getString(R.string.widget_preset_fallback);
+
+        // Only re-inflate and push the remote view when something it shows changed.
+        String signature = on + "|" + presetName + "|" + accent;
+        if (!force && signature.equals(LAST_STATE.get(widgetId))) return;
+        LAST_STATE.put(widgetId, signature);
 
         RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_koker);
-        rv.setTextViewText(R.id.widget_preset, p != null ? p.name : "Flat");
-        rv.setTextViewText(R.id.widget_power, on ? "● ON" : "○ OFF");
+        rv.setTextViewText(R.id.widget_preset, presetName);
+        rv.setTextViewText(R.id.widget_power,
+                ctx.getString(on ? R.string.widget_state_on : R.string.widget_state_off));
         rv.setTextColor(R.id.widget_power, on ? accent : 0xFF64748B);
 
         Intent openMain = new Intent(ctx, MainActivity.class);

@@ -7,7 +7,6 @@ import android.view.Gravity;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.util.List;
 import java.util.Locale;
@@ -70,12 +69,14 @@ class MainDialogsHelper {
         int soloIdx = fiveBand ? (bandIndex * 2) : bandIndex;
         int soloSpan = fiveBand ? 2 : 1;
         final boolean[] soloOn = new boolean[]{false};
-        TextView soloBtn = UiStyle.makePill(ctx, "🎧 Solo " + freqLabel + " Band", false, accent);
+        TextView soloBtn = UiStyle.makePill(ctx, ctx.getString(R.string.dialog_solo_band, freqLabel), false, accent);
         soloBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, ctx);
             soloOn[0] = !soloOn[0];
             engine.setSoloBandIndex(soloOn[0] ? soloIdx : -1, soloOn[0] ? soloSpan : 1);
-            soloBtn.setText(soloOn[0] ? ("🎧 SOLOING " + freqLabel + " (Tap to Stop)") : ("🎧 Solo " + freqLabel + " Band"));
+            soloBtn.setText(soloOn[0]
+                    ? ctx.getString(R.string.dialog_soloing_band, freqLabel)
+                    : ctx.getString(R.string.dialog_solo_band, freqLabel));
             UiStyle.stylePill(ctx, soloBtn, soloOn[0], 0xFFFFB300);
         });
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
@@ -84,9 +85,9 @@ class MainDialogsHelper {
         box.addView(soloBtn, slp);
 
         AlertDialog dlg = new AlertDialog.Builder(ctx)
-                .setTitle("Fine Tune • " + freqLabel + " (±18.0 dB)")
+                .setTitle(ctx.getString(R.string.dialog_fine_tune_title, freqLabel))
                 .setView(box)
-                .setPositiveButton("Apply", (d, w) -> {
+                .setPositiveButton(R.string.dialog_apply, (d, w) -> {
                     engine.setSoloBandIndex(-1);
                     float parsed = val[0];
                     try { parsed = Float.parseFloat(et.getText().toString().trim()); }
@@ -107,7 +108,7 @@ class MainDialogsHelper {
                     EqService.startOrRefresh(ctx);
                     onApplied.run();
                 })
-                .setNegativeButton("Cancel", (d, w) -> engine.setSoloBandIndex(-1))
+                .setNegativeButton(R.string.dialog_cancel, (d, w) -> engine.setSoloBandIndex(-1))
                 .create();
         dlg.setOnDismissListener(d -> engine.setSoloBandIndex(-1));
         dlg.show();
@@ -116,17 +117,18 @@ class MainDialogsHelper {
     static void showPickCompareSlotBDialog(Context ctx, EqStore store, EqEngine engine, Runnable onPicked) {
         List<EqStore.EqPreset> list = store.getPresets();
         String[] names = new String[list.size() + 1];
-        names[0] = "None (A vs Flat only)";
+        names[0] = ctx.getString(R.string.dialog_slot_b_none);
         for (int i = 0; i < list.size(); i++) names[i + 1] = list.get(i).name;
         new AlertDialog.Builder(ctx)
-                .setTitle("Pick A/B/C Comparison Slot B")
+                .setTitle(R.string.dialog_slot_b_title)
                 .setItems(names, (d, which) -> {
-                    store.getSettings().comparePresetId = which == 0 ? null : list.get(which - 1).id;
-                    store.save();
+                    store.updateSettings(s -> s.comparePresetId = which == 0 ? null : list.get(which - 1).id);
                     engine.setAbFlatCompare(false);
                     EqService.startOrRefresh(ctx);
                     onPicked.run();
-                    Toast.makeText(ctx, which == 0 ? "Slot B cleared" : ("Slot B: " + names[which] + " — tap A/B/C to compare"), Toast.LENGTH_SHORT).show();
+                    KokerStatus.show(ctx, which == 0
+                            ? ctx.getString(R.string.dialog_slot_b_cleared)
+                            : ctx.getString(R.string.dialog_slot_b_set, names[which]));
                 })
                 .show();
     }
@@ -134,20 +136,21 @@ class MainDialogsHelper {
     static void showSleepTimerDialog(Context ctx, Runnable onChanged) {
         SleepTimerManager stm = SleepTimerManager.get(ctx);
         String[] opts = new String[]{
-                "15 Minutes (fade out & shut down)",
-                "30 Minutes (fade out & shut down)",
-                "60 Minutes (fade out & shut down)",
-                "Stop After Current Track",
-                "Cancel Sleep Timer"
+                ctx.getString(R.string.dialog_sleep_15),
+                ctx.getString(R.string.dialog_sleep_30),
+                ctx.getString(R.string.dialog_sleep_60),
+                ctx.getString(R.string.dialog_sleep_after_track),
+                ctx.getString(R.string.dialog_sleep_cancel)
         };
         new AlertDialog.Builder(ctx)
-                .setTitle("⏰ Sleep Timer  •  " + (stm.isActive() ? stm.getStatusLabel() : "Off"))
+                .setTitle(ctx.getString(R.string.dialog_sleep_title,
+                        stm.isActive() ? stm.getStatusLabel() : ctx.getString(R.string.dialog_sleep_off)))
                 .setItems(opts, (d, which) -> {
-                    if (which == 0) { stm.startMinutes(15); Toast.makeText(ctx, "Sleep timer set for 15 minutes", Toast.LENGTH_SHORT).show(); }
-                    else if (which == 1) { stm.startMinutes(30); Toast.makeText(ctx, "Sleep timer set for 30 minutes", Toast.LENGTH_SHORT).show(); }
-                    else if (which == 2) { stm.startMinutes(60); Toast.makeText(ctx, "Sleep timer set for 60 minutes", Toast.LENGTH_SHORT).show(); }
-                    else if (which == 3) { stm.setStopAfterCurrentTrack(); Toast.makeText(ctx, "Will stop & exit after current track", Toast.LENGTH_SHORT).show(); }
-                    else { stm.cancel(); Toast.makeText(ctx, "Sleep timer cancelled", Toast.LENGTH_SHORT).show(); }
+                    if (which == 0) { stm.startMinutes(15); KokerStatus.show(ctx, R.string.status_sleep_15); }
+                    else if (which == 1) { stm.startMinutes(30); KokerStatus.show(ctx, R.string.status_sleep_30); }
+                    else if (which == 2) { stm.startMinutes(60); KokerStatus.show(ctx, R.string.status_sleep_60); }
+                    else if (which == 3) { stm.setStopAfterCurrentTrack(); KokerStatus.show(ctx, R.string.status_sleep_after_track); }
+                    else { stm.cancel(); KokerStatus.show(ctx, R.string.status_sleep_cancelled); }
                     onChanged.run();
                 })
                 .show();

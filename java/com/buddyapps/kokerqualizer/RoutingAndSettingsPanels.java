@@ -19,7 +19,6 @@ import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -44,7 +43,8 @@ class RoutingAndSettingsPanels {
 
         // Live active output route pill
         TextView routeBanner = new TextView(ctx);
-        routeBanner.setText("Active Output:  " + EqEngine.get(ctx).getActiveOutputRouteLabel());
+        routeBanner.setText(ctx.getString(R.string.routing_active_output,
+                EqEngine.get(ctx).getActiveOutputRouteLabel()));
         routeBanner.setTextColor(accent);
         routeBanner.setTextSize(13f);
         routeBanner.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -64,8 +64,7 @@ class RoutingAndSettingsPanels {
         wiredSw.setTypeface(null, android.graphics.Typeface.BOLD);
         wiredSw.setChecked(s.wiredAutoSwitch);
         wiredSw.setOnCheckedChangeListener((b, checked) -> {
-            s.wiredAutoSwitch = checked;
-            store.save();
+            store.updateSettings(st -> st.wiredAutoSwitch = checked);
             host.onStateMutated();
         });
         wiredCard.addView(wiredSw);
@@ -79,8 +78,7 @@ class RoutingAndSettingsPanels {
             wiredCard.addView(wLbl);
 
             wiredCard.addView(DrawerPanels.makePresetSpinner(ctx, presets, s.wiredPresetId, selectedId -> {
-                s.wiredPresetId = selectedId;
-                store.save();
+                store.updateSettings(st -> st.wiredPresetId = selectedId);
             }));
         }
         wrap.addView(wiredCard);
@@ -96,8 +94,7 @@ class RoutingAndSettingsPanels {
         discCard.addView(discTitle);
 
         discCard.addView(DrawerPanels.makePresetSpinner(ctx, presets, s.phonePresetId, selectedId -> {
-            s.phonePresetId = selectedId;
-            store.save();
+            store.updateSettings(st -> st.phonePresetId = selectedId);
         }));
         wrap.addView(discCard);
 
@@ -110,8 +107,7 @@ class RoutingAndSettingsPanels {
         appSw.setTypeface(null, android.graphics.Typeface.BOLD);
         appSw.setChecked(s.perAppAutoSwitch);
         appSw.setOnCheckedChangeListener((b, checked) -> {
-            s.perAppAutoSwitch = checked;
-            store.save();
+            store.updateSettings(st -> st.perAppAutoSwitch = checked);
             EqService.startOrRefresh(ctx);
             host.onStateMutated();
         });
@@ -120,7 +116,7 @@ class RoutingAndSettingsPanels {
         if (s.perAppAutoSwitch) {
             if (!KokerMediaListenerService.hasMediaAccess(ctx)) {
                 TextView warn = new TextView(ctx);
-                warn.setText("Needs Notification Access to detect which music app is playing.");
+                warn.setText(R.string.routing_notif_needed);
                 warn.setTextColor(0xFFFFB300);
                 warn.setTextSize(11.5f);
                 warn.setPadding(0, UiStyle.dp(ctx, 4), 0, UiStyle.dp(ctx, 6));
@@ -155,7 +151,7 @@ class RoutingAndSettingsPanels {
         if (!hasBtPerm) {
             LinearLayout permCard = DrawerPanels.makeCard(ctx, 0xFFFFB300);
             TextView msg = new TextView(ctx);
-            msg.setText("Grant Bluetooth permission so Kokerqualizer can list your paired car stereo and portable speakers for auto-start.");
+            msg.setText(R.string.routing_bt_permission);
             msg.setTextColor(UiStyle.TEXT_SECONDARY);
             msg.setTextSize(13f);
             permCard.addView(msg);
@@ -194,7 +190,7 @@ class RoutingAndSettingsPanels {
 
         if (pairedList.isEmpty()) {
             TextView empty = new TextView(ctx);
-            empty.setText("No paired Bluetooth devices found. Pair your car stereo or portable speaker in Android Bluetooth settings, then come back here to enable auto-start.");
+            empty.setText(R.string.routing_bt_empty);
             empty.setTextColor(UiStyle.TEXT_SECONDARY);
             empty.setTextSize(13.5f);
             empty.setPadding(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 12));
@@ -285,7 +281,7 @@ class RoutingAndSettingsPanels {
                     UiStyle.hapticTick(v, ctx);
                     EqService.applyBtRuleDirect(ctx, rule, true);
                     EqService.startOrRefresh(ctx);
-                    Toast.makeText(ctx, "Applied rule for " + rule.name, Toast.LENGTH_SHORT).show();
+                    KokerStatus.show(ctx, ctx.getString(R.string.status_rule_applied, rule.name));
                     host.onStateMutated();
                 });
                 card.addView(testBtn, new LinearLayout.LayoutParams(
@@ -320,10 +316,22 @@ class RoutingAndSettingsPanels {
                 dspOk ? ("Active (" + engine.getStatusText() + ") • Output: " + engine.getActiveOutputRouteLabel())
                         : "Engine is currently off or waiting for audio.",
                 dspOk, "Re-Init Engine", accent, v -> {
-                    EqStore.get(ctx).getSettings().eqEnabled = true;
-                    EqStore.get(ctx).save();
+                    EqStore.get(ctx).updateSettings(s -> s.eqEnabled = true);
                     engine.rebuildIfNeeded(true);
                     EqService.startOrRefresh(ctx);
+                    host.onStateMutated();
+                });
+
+        // Audit P2-1: the engine swallows failures to stay alive, so give the user (and the
+        // bug report) a way to see that it happened instead of guessing at "EQ does nothing".
+        int swallowed = KokerLog.count();
+        addHealthRow(ctx, wrap,
+                "Recoverable Engine Errors",
+                swallowed == 0
+                        ? "None this session — effects bound and stored data loaded cleanly."
+                        : (swallowed + " recovered failure(s) this session. Last: " + KokerLog.lastSummary()),
+                swallowed == 0, "Clear Log", accent, v -> {
+                    KokerLog.reset();
                     host.onStateMutated();
                 });
 
@@ -337,7 +345,7 @@ class RoutingAndSettingsPanels {
                                 Uri.parse("package:" + ctx.getPackageName()));
                         ctx.startActivity(i);
                     } catch (Throwable t) {
-                        Toast.makeText(ctx, "Enable Appear on top in Settings → Apps → Kokerqualizer", Toast.LENGTH_LONG).show();
+                        KokerStatus.showLong(ctx, R.string.status_overlay_enable);
                     }
                 });
 
@@ -348,9 +356,9 @@ class RoutingAndSettingsPanels {
                 mediaOk, "Enable Media Access", accent, v -> {
                     try {
                         ctx.startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
-                        Toast.makeText(ctx, "Turn on Kokerqualizer Media Control", Toast.LENGTH_LONG).show();
+                        KokerStatus.showLong(ctx, R.string.status_media_control_enable);
                     } catch (Throwable t) {
-                        Toast.makeText(ctx, "Open Settings → Notification access → Kokerqualizer", Toast.LENGTH_LONG).show();
+                        KokerStatus.showLong(ctx, R.string.status_notification_access);
                     }
                 });
 
@@ -392,7 +400,7 @@ class RoutingAndSettingsPanels {
                 "If audio sounds unchanged or fights your curves, turn off Samsung's built-in Dolby Atmos / Equalizer.",
                 false, "Open Sound Settings", accent, v -> {
                     try { ctx.startActivity(new Intent(Settings.ACTION_SOUND_SETTINGS)); }
-                    catch (Throwable t) { Toast.makeText(ctx, "Open Settings → Sounds and vibration", Toast.LENGTH_SHORT).show(); }
+                    catch (Throwable t) { KokerStatus.show(ctx, R.string.status_sound_settings); }
                 });
 
         return wrap;
@@ -464,7 +472,7 @@ class RoutingAndSettingsPanels {
         hookCard.addView(hTitle);
 
         TextView hSub = new TextView(ctx);
-        hSub.setText("Dual Mode automatically hooks active music apps and falls back to Global Mix so YouTube, Spotify & Chrome all stay tuned.");
+        hSub.setText(R.string.routing_hook_mode_desc);
         hSub.setTextColor(UiStyle.TEXT_MUTED);
         hSub.setTextSize(12f);
         hSub.setPadding(0, UiStyle.dp(ctx, 4), 0, UiStyle.dp(ctx, 10));
@@ -479,8 +487,7 @@ class RoutingAndSettingsPanels {
             hBtns[i] = UiStyle.makePill(ctx, hNames[i], s.hookMode == idx, accent);
             hBtns[i].setOnClickListener(v -> {
                 UiStyle.hapticTick(v, ctx);
-                s.hookMode = idx;
-                store.save();
+                store.updateSettings(st -> st.hookMode = idx);
                 EqEngine.get(ctx).rebuildIfNeeded(true);
                 EqService.startOrRefresh(ctx);
                 for (int j = 0; j < 3; j++) UiStyle.stylePill(ctx, hBtns[j], j == idx, accent);
@@ -495,70 +502,56 @@ class RoutingAndSettingsPanels {
 
         LinearLayout swCard = DrawerPanels.makeCard(ctx, UiStyle.BORDER_SUBTLE);
         DrawerPanels.addSettingSwitch(ctx, swCard, "Smart Auto-Gain (prevents volume jumps)", s.autoGain, val -> {
-            s.autoGain = val;
-            store.save();
+            store.updateSettings(st -> st.autoGain = val);
             EqService.startOrRefresh(ctx);
             host.onStateMutated();
         });
         DrawerPanels.addSettingSwitch(ctx, swCard, "Volume-Aware Auto-Loudness (richer low-vol sound)", s.autoLoudness, val -> {
-            s.autoLoudness = val;
-            store.save();
+            store.updateSettings(st -> st.autoLoudness = val);
             EqService.startOrRefresh(ctx);
             host.onStateMutated();
         });
-        DrawerPanels.addSettingSwitch(ctx, swCard, "Mono Speaker Optimization (single speaker / earbud)", s.monoAudio, val -> {
-            s.monoAudio = val;
-            store.save();
+        DrawerPanels.addSettingSwitch(ctx, swCard, "Center Stereo Image (single speaker / earbud)", s.monoAudio, val -> {
+            store.updateSettings(st -> st.monoAudio = val);
             EqService.startOrRefresh(ctx);
             host.onStateMutated();
         });
         DrawerPanels.addSettingSwitch(ctx, swCard, "Smooth 250ms Gain Ramp (clickless preset switch)", s.smoothGainRamp, val -> {
-            s.smoothGainRamp = val;
-            store.save();
+            store.updateSettings(st -> st.smoothGainRamp = val);
         });
         DrawerPanels.addSettingSwitch(ctx, swCard, "FabFilter-Style EQ Curve Overlay on Spectrum", s.vizEqOverlay, val -> {
-            s.vizEqOverlay = val;
-            store.save();
+            store.updateSettings(st -> st.vizEqOverlay = val);
             host.onStateMutated();
         });
         DrawerPanels.addSettingSwitch(ctx, swCard, "Multi-Color Neon Gradient Spectrum Bars", s.vizGradientBars, val -> {
-            s.vizGradientBars = val;
-            store.save();
+            store.updateSettings(st -> st.vizGradientBars = val);
             host.onStateMutated();
         });
         DrawerPanels.addSettingSwitch(ctx, swCard, "Bass-Reactive Neon Glow on Deck Cards", s.reactiveGlow, val -> {
-            s.reactiveGlow = val;
-            store.save();
+            store.updateSettings(st -> st.reactiveGlow = val);
             host.onStateMutated();
         });
         DrawerPanels.addSettingSwitch(ctx, swCard, "Bass-Reactive Pulse on Sticky Bottom Bar", s.bottomBarPulse, val -> {
-            s.bottomBarPulse = val;
-            store.save();
+            store.updateSettings(st -> st.bottomBarPulse = val);
             host.onStateMutated();
         });
         DrawerPanels.addSettingSwitch(ctx, swCard, "Subtle Haptic Feedback on Knobs & Sliders", s.hapticsEnabled, val -> {
-            s.hapticsEnabled = val;
-            store.save();
+            store.updateSettings(st -> st.hapticsEnabled = val);
         });
         DrawerPanels.addSettingSwitch(ctx, swCard, "Start Engine Automatically on Phone Boot", s.startOnBoot, val -> {
-            s.startOnBoot = val;
-            store.save();
+            store.updateSettings(st -> st.startOnBoot = val);
         });
         DrawerPanels.addSettingSwitch(ctx, swCard, "Keep Screen Awake in Car Mode", s.carKeepScreenOn, val -> {
-            s.carKeepScreenOn = val;
-            store.save();
+            store.updateSettings(st -> st.carKeepScreenOn = val);
         });
         DrawerPanels.addSettingSwitch(ctx, swCard, "Live Visualizer Backdrop in Car Mode", s.carVizBackdrop, val -> {
-            s.carVizBackdrop = val;
-            store.save();
+            store.updateSettings(st -> st.carVizBackdrop = val);
         });
         DrawerPanels.addSettingSwitch(ctx, swCard, "Voice-Announce Preset Changes in Car Mode (TTS)", s.carVoiceAnnounce, val -> {
-            s.carVoiceAnnounce = val;
-            store.save();
+            store.updateSettings(st -> st.carVoiceAnnounce = val);
         });
         DrawerPanels.addSettingSwitch(ctx, swCard, "Night-Dim Low-Glare Car Dash", s.carNightDim, val -> {
-            s.carNightDim = val;
-            store.save();
+            store.updateSettings(st -> st.carNightDim = val);
         });
         wrap.addView(swCard);
 
@@ -579,8 +572,7 @@ class RoutingAndSettingsPanels {
             TextView b = UiStyle.makePill(ctx, vdNames[i], s.vizDecaySpeed == i, accent);
             b.setOnClickListener(v -> {
                 UiStyle.hapticTick(v, ctx);
-                s.vizDecaySpeed = sp;
-                store.save();
+                store.updateSettings(st -> st.vizDecaySpeed = sp);
                 host.onStateMutated();
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
@@ -602,37 +594,31 @@ class RoutingAndSettingsPanels {
 
         DrawerPanels.addSettingSwitch(ctx, orbCard, "Floating Bubble Companion (over all apps)", s.bubbleEnabled && BubbleOverlayManager.canDraw(ctx), val -> {
             if (val && !BubbleOverlayManager.canDraw(ctx)) {
-                s.bubbleEnabled = true;
-                store.save();
+                store.updateSettings(st -> st.bubbleEnabled = true);
                 try {
                     ctx.startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                             Uri.parse("package:" + ctx.getPackageName())));
-                    Toast.makeText(ctx, "Allow 'Appear on top' for Kokerqualizer", Toast.LENGTH_LONG).show();
+                    KokerStatus.showLong(ctx, R.string.status_allow_overlay);
                 } catch (Throwable ignored) {}
                 return;
             }
-            s.bubbleEnabled = val;
-            store.save();
+            store.updateSettings(st -> st.bubbleEnabled = val);
             EqService.startOrRefresh(ctx);
             host.onStateMutated();
         });
         DrawerPanels.addSettingSwitch(ctx, orbCard, "Auto-Show Floating Bubble on Bluetooth Connect", s.bubbleAutoOnBt, val -> {
-            s.bubbleAutoOnBt = val;
-            store.save();
+            store.updateSettings(st -> st.bubbleAutoOnBt = val);
         });
         DrawerPanels.addSettingSwitch(ctx, orbCard, "Beat-Reactive Aura & Stardust Pulse", s.orbBeatReactive, val -> {
-            s.orbBeatReactive = val;
-            store.save();
+            store.updateSettings(st -> st.orbBeatReactive = val);
             EqService.startOrRefresh(ctx);
         });
         DrawerPanels.addSettingSwitch(ctx, orbCard, "Auto-Fade Orb to 45% Opacity When Idle", s.orbAutoFade, val -> {
-            s.orbAutoFade = val;
-            store.save();
+            store.updateSettings(st -> st.orbAutoFade = val);
             EqService.startOrRefresh(ctx);
         });
         DrawerPanels.addSettingSwitch(ctx, orbCard, "Auto-Tuck Slim Edge Tab in Landscape Fullscreen", s.orbAutoTuckLandscape, val -> {
-            s.orbAutoTuckLandscape = val;
-            store.save();
+            store.updateSettings(st -> st.orbAutoTuckLandscape = val);
             EqService.startOrRefresh(ctx);
         });
 
@@ -651,8 +637,7 @@ class RoutingAndSettingsPanels {
             TextView b = UiStyle.makePill(ctx, szNames[i], s.orbSizeMode == i, EqStore.DEFAULT_ACCENT);
             b.setOnClickListener(v -> {
                 UiStyle.hapticTick(v, ctx);
-                s.orbSizeMode = sm;
-                store.save();
+                store.updateSettings(st -> st.orbSizeMode = sm);
                 EqService.startOrRefresh(ctx);
                 host.onStateMutated();
             });
@@ -679,8 +664,7 @@ class RoutingAndSettingsPanels {
             b.setPadding(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 5), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 5));
             b.setOnClickListener(v -> {
                 UiStyle.hapticTick(v, ctx);
-                s.orbDoubleTapAction = act;
-                store.save();
+                store.updateSettings(st -> st.orbDoubleTapAction = act);
                 host.onStateMutated();
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
@@ -705,23 +689,22 @@ class RoutingAndSettingsPanels {
         changeLetBtn.setOnClickListener(v -> {
             EditText et = new EditText(ctx);
             et.setText(s.orbLetter != null ? s.orbLetter : "K");
-            et.setHint("1 letter or symbol (e.g. K, S, ⚡, ★)");
+            et.setHint(R.string.dialog_monogram_hint);
             et.setTextColor(UiStyle.TEXT_PRIMARY);
             et.setHintTextColor(UiStyle.TEXT_MUTED);
             int pad = UiStyle.dp(ctx, 16);
             et.setPadding(pad, pad, pad, pad);
             new AlertDialog.Builder(ctx)
-                    .setTitle("Custom Orb Monogram")
+                    .setTitle(R.string.dialog_monogram_title)
                     .setView(et)
-                    .setPositiveButton("Apply", (d, w) -> {
+                    .setPositiveButton(R.string.dialog_apply, (d, w) -> {
                         String raw = et.getText().toString().trim();
-                        s.orbLetter = EqStore.firstCodePoint(raw, "K");
-                        store.save();
+                        store.updateSettings(st -> st.orbLetter = EqStore.firstCodePoint(raw, "K"));
                         EqService.startOrRefresh(ctx);
                         KokerMiniWidgetProvider.updateAll(ctx);
                         host.onStateMutated();
                     })
-                    .setNegativeButton("Cancel", null)
+                    .setNegativeButton(R.string.dialog_cancel, null)
                     .show();
         });
         letRow.addView(changeLetBtn);
