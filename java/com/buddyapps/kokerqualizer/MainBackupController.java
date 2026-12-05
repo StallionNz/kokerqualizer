@@ -121,7 +121,10 @@ class MainBackupController {
                     ok = true;
                 }
             } catch (Throwable t) {
-                message = activity.getString(R.string.status_import_failed);
+                String reason = t.getMessage();
+                message = (reason == null || reason.isEmpty())
+                        ? activity.getString(R.string.status_import_failed)
+                        : activity.getString(R.string.status_import_failed_reason, reason);
             }
             final String resultMessage = message;
             final boolean imported = ok;

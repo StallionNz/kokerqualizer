@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Keyed-tag keys. View.setTag(int, Object) / getTag(int) require a key that is an
+      application-specific resource id; View.generateViewId() values are not resource ids
+      and make Android 16 throw IllegalArgumentException. Declared here so the keys are real
+      R.id constants.
+    -->
+    <item name="koker_status_banner" type="id" />
+    <item name="koker_status_hide" type="id" />
+</resources>

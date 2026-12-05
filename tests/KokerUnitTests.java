@@ -1,6 +1,11 @@
 package com.buddyapps.kokerqualizer;
 
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Plain-Java CLI unit test harness for Kokerqualizer core DSP/store/catalog logic.
@@ -21,6 +26,7 @@ import java.util.List;
  *     java/com/buddyapps/kokerqualizer/YouTubeStore.java \
  *     java/com/buddyapps/kokerqualizer/YouTubePlaylistSync.java \
  *     java/com/buddyapps/kokerqualizer/YouTubeUrls.java \
+ *     java/com/buddyapps/kokerqualizer/AudioSessionGate.java \
  *     java/com/buddyapps/kokerqualizer/KokerWork.java \
  *     tests/android/util/Base64.java tests/KokerUnitTests.java &amp;&amp; \
  *     java -cp "out/test:$HOME/android-sdk/platforms/android-36/android.jar" \
@@ -35,6 +41,9 @@ public class KokerUnitTests {
     private static int passed = 0;
     private static int failed = 0;
     private static boolean caseFailed = false;
+
+    private static final Pattern OVERRIDE_METHOD = Pattern.compile(
+            "@Override\\s+[\\w<>\\[\\],\\s]+?\\s(\\w+)\\s*\\([^)]*\\)\\s*\\{");
 
     private static void check(String name, boolean cond) {
         if (cond) {
@@ -86,6 +95,10 @@ public class KokerUnitTests {
         runCase("measurement FFT and window", KokerUnitTests::measurementFft);
         runCase("measurement bands and correction curve", KokerUnitTests::measurementCurve);
         runCase("measurement safety limits and quality flags", KokerUnitTests::measurementLimits);
+        runCase("short microphone reads accumulate into FFT frames", KokerUnitTests::pcmFramerJoinsShortReads);
+        runCase("forged audio-session broadcasts are not trusted", KokerUnitTests::audioSessionGate);
+        runCase("status banner tag keys are application resource ids", KokerUnitTests::statusTagKeys);
+        runCase("no self-recursive @Override overrides in app sources", KokerUnitTests::noSelfRecursiveOverride);
 
         System.out.println("KokerUnitTests: " + passed + " assertions passed, " + failed + " failed.");
         if (failed > 0) System.exit(1);
@@ -206,6 +219,28 @@ public class KokerUnitTests {
                         YouTubeUrls.watchUrl("", "PLabcdefghij1234", false)));
         check("watch url video-only empty video is blank",
                 "".equals(YouTubeUrls.watchUrl(null, "PLabcdefghij1234", true)));
+
+        check("youtube.com is a document host", YouTubeUrls.isYouTubeDocumentHost("www.youtube.com"));
+        check("music.youtube.com is a document host", YouTubeUrls.isYouTubeDocumentHost("music.youtube.com"));
+        check("youtu.be is a document host", YouTubeUrls.isYouTubeDocumentHost("youtu.be"));
+        check("a lookalike youtube host is not a document",
+                !YouTubeUrls.isYouTubeDocumentHost("evilyoutube.com")
+                        && !YouTubeUrls.isYouTubeDocumentHost("youtube.com.evil.com"));
+        check("accounts.google.com may be navigated to", YouTubeUrls.isTrustedNavigationHost("accounts.google.com"));
+        check("myaccount.google.com may be navigated to", YouTubeUrls.isTrustedNavigationHost("myaccount.google.com"));
+        check("googlevideo may be navigated to", YouTubeUrls.isTrustedNavigationHost("rr1---sn.googlevideo.com"));
+        check("player googleapis hosts may be navigated to",
+                YouTubeUrls.isTrustedNavigationHost("youtubei.googleapis.com")
+                        && YouTubeUrls.isTrustedNavigationHost("www.googleapis.com"));
+        check("sites.google.com is not trusted", !YouTubeUrls.isTrustedNavigationHost("sites.google.com"));
+        check("script.google.com is not trusted", !YouTubeUrls.isTrustedNavigationHost("script.google.com"));
+        check("storage.googleapis.com is not trusted", !YouTubeUrls.isTrustedNavigationHost("storage.googleapis.com"));
+        check("google.com itself is not trusted", !YouTubeUrls.isTrustedNavigationHost("google.com")
+                && !YouTubeUrls.isTrustedNavigationHost("www.google.com"));
+        check("a null host is not trusted", !YouTubeUrls.isTrustedNavigationHost(null)
+                && !YouTubeUrls.isYouTubeDocumentHost(null));
+        check("sign-in hosts are not document hosts",
+                !YouTubeUrls.isYouTubeDocumentHost("accounts.google.com"));
     }
 
     // 9. Preset copy purity, band normalization and label defaults
@@ -217,6 +252,14 @@ public class KokerUnitTests {
         check("copy leaves source arrays untouched", srcPreset.bands10.length == 3 && srcPreset.bands15 == null);
         check("copy normalizes to 10 bands", copied.bands10.length == 10);
         check("copy derives 15 bands", copied.bands15.length == 15 && copied.bands15[0] == 1f);
+        EqStore.EqPreset snap = copied.copy(copied.id, copied.name, copied.builtIn);
+        float snapBand0 = snap.bands10[0];
+        copied.preampDb = 4f;
+        copied.bands10[0] = 9f;
+        copied.restoreFrom(snap);
+        check("restore puts the snapshot back", copied.preampDb == 0f && copied.bands10[0] == snapBand0);
+        copied.bands10[0] = 3f;
+        check("restore does not share band arrays", snap.bands10[0] == snapBand0);
         EqStore.apply5BandChange(copied, 0, 9f);
         check("5-band edit updates both arrays", copied.bands10[0] == 9f && copied.bands10[1] == 9f && copied.bands15[0] > 0f);
         check("resample null -> 15 zeros", EqStore.resample10To15(null).length == 15 && EqStore.resample10To15(null)[14] == 0f);
@@ -472,6 +515,103 @@ public class KokerUnitTests {
         check("unknown gain lookups are silent",
                 MeasurementAnalyzer.gainsAt(null, null, 1000f) == 0f
                         && MeasurementAnalyzer.gainsAt(new float[]{100f, 200f}, new float[]{1f}, 50f) == 1f);
+    }
+
+    private static void pcmFramerJoinsShortReads() {
+        MeasurementAnalyzer.PcmFramer framer = new MeasurementAnalyzer.PcmFramer();
+        short[] head = new short[1000];
+        short[] tail = new short[1048];
+        for (int i = 0; i < head.length; i++) head[i] = (short) i;
+        for (int i = 0; i < tail.length; i++) tail[i] = (short) (1000 + i);
+        java.util.List<short[]> pending = framer.append(head, head.length);
+        check("a short read stays pending", pending.isEmpty() && framer.filled() == 1000);
+        java.util.List<short[]> joined = framer.append(tail, tail.length);
+        check("two short reads make one FFT frame",
+                joined.size() == 1 && joined.get(0).length == MeasurementAnalyzer.FFT_SIZE);
+        short[] frame = joined.get(0);
+        check("the joined frame keeps sample order",
+                frame[0] == 0 && frame[999] == 999 && frame[1000] == 1000 && frame[2047] == 2047);
+        check("a completed frame leaves nothing pending", framer.filled() == 0);
+        short[] exact = new short[MeasurementAnalyzer.FFT_SIZE];
+        exact[0] = 7;
+        exact[2047] = 9;
+        java.util.List<short[]> one = framer.append(exact, exact.length);
+        check("one full read is one frame", one.size() == 1 && one.get(0)[0] == 7 && one.get(0)[2047] == 9);
+        check("null and empty reads add nothing",
+                framer.append(null, 10).isEmpty() && framer.append(exact, 0).isEmpty() && framer.filled() == 0);
+        framer.append(new short[]{1, 2, 3, 4, 5}, 5);
+        short[] spillSrc = new short[MeasurementAnalyzer.FFT_SIZE];
+        spillSrc[0] = 42;
+        java.util.List<short[]> spill = framer.append(spillSrc, spillSrc.length);
+        check("a read that overflows keeps the tail", spill.size() == 1 && framer.filled() == 5);
+        check("a length past the array is clipped", framer.append(new short[]{8}, 50).isEmpty());
+    }
+
+    private static void audioSessionGate() {
+        check("an observed open is accepted",
+                AudioSessionGate.onOpen(1, false) == AudioSessionGate.ACCEPT);
+        check("an absent open waits for the playback config",
+                AudioSessionGate.onOpen(0, true) == AudioSessionGate.DELAY);
+        check("an unknown open without a package is rejected",
+                AudioSessionGate.onOpen(-1, false) == AudioSessionGate.REJECT);
+        check("an unknown open with a live package is accepted",
+                AudioSessionGate.onOpen(-1, true) == AudioSessionGate.ACCEPT);
+        check("a close while the session is playing waits",
+                AudioSessionGate.onClose(1) == AudioSessionGate.DELAY);
+        check("a close of an absent session is accepted",
+                AudioSessionGate.onClose(0) == AudioSessionGate.ACCEPT);
+        check("a close when session ids cannot be read is accepted",
+                AudioSessionGate.onClose(-1) == AudioSessionGate.ACCEPT);
+    }
+
+    // 18. Regression: keyed View tags must be application resource ids, not View.generateViewId()
+    //     (Android 16 rejects the latter with IllegalArgumentException: "The key must be an
+    //     application-specific resource id."). The harness runs on a plain JVM without Views, so
+    //     this guards the source contract: the banner keys must come from R.id.* resource constants.
+    private static void statusTagKeys() throws Exception {
+        File sourceFile = new File("java/com/buddyapps/kokerqualizer/KokerStatus.java");
+        boolean sourceFound = sourceFile.isFile();
+        String source = sourceFound ? readSource(sourceFile) : "";
+        check("KokerStatus banner tag key comes from an R.id resource id",
+                sourceFound && source.contains("KEY_MARK = R.id."));
+        check("KokerStatus hide tag key comes from an R.id resource id",
+                sourceFound && source.contains("KEY_HIDE = R.id."));
+        check("KokerStatus keys its views with R.id resource ids, not View.generateViewId()",
+                sourceFound && !source.contains("View.generateViewId"));
+    }
+
+    private static String readSource(File sourceFile) throws Exception {
+        return new String(Files.readAllBytes(sourceFile.toPath()), StandardCharsets.UTF_8);
+    }
+
+    // 19. Regression: an @Override one-line method body that calls itself unqualified recurses
+    //     forever -> StackOverflowError. The harness runs on a plain JVM without Android, so this
+    //     scans the app sources for the shape instead of executing it.
+    private static void noSelfRecursiveOverride() throws Exception {
+        File dir = new File("java/com/buddyapps/kokerqualizer");
+        File[] sources = dir.listFiles((d, n) -> n.endsWith(".java"));
+        if (sources != null) {
+            for (File f : sources) {
+                if (f.isDirectory()) continue;
+                for (String line : readLines(f)) {
+                    if (!line.contains("@Override")) continue;
+                    Matcher m = OVERRIDE_METHOD.matcher(line);
+                    if (m.find()) {
+                        String name = m.group(1);
+                        int brace = line.indexOf('{');
+                        String body = brace >= 0 ? line.substring(brace + 1) : "";
+                        if (Pattern.compile("(?<![.\\w])" + Pattern.quote(name) + "\\s*\\(").matcher(body).find()) {
+                            check("self-recursive @Override override in "
+                                    + f.getPath() + " (method " + name + ")", false);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static List<String> readLines(File sourceFile) throws Exception {
+        return Files.readAllLines(sourceFile.toPath(), StandardCharsets.UTF_8);
     }
 
     private static float[][] frames(float[] spectrum, int count) {

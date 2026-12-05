@@ -161,6 +161,37 @@ public class EqStore {
             return p;
         }
 
+        /** Put {@code src}'s DSP fields back onto this preset. Band arrays are not shared. */
+        void restoreFrom(EqPreset src) {
+            if (src == null) return;
+            EqPreset c = src.copy(id, src.name, src.builtIn);
+            name = c.name;
+            accentColor = c.accentColor;
+            builtIn = c.builtIn;
+            favorite = c.favorite;
+            pinnedCar = c.pinnedCar;
+            bands10 = c.bands10;
+            bands15 = c.bands15;
+            bassBoost = c.bassBoost;
+            bassStyle = c.bassStyle;
+            punchMbc = c.punchMbc;
+            preampDb = c.preampDb;
+            limiter = c.limiter;
+            virtualizer = c.virtualizer;
+            balance = c.balance;
+            reverbMode = c.reverbMode;
+            carSubMode = c.carSubMode;
+            subSonicFilter = c.subSonicFilter;
+            analogWarmth = c.analogWarmth;
+            crossfeed = c.crossfeed;
+            nightWhisper = c.nightWhisper;
+            limiterCeilingMode = c.limiterCeilingMode;
+            bassTiltDb = c.bassTiltDb;
+            trebleTiltDb = c.trebleTiltDb;
+            tags = c.tags;
+            notes = c.notes;
+        }
+
         public JSONObject toJson() {
             JSONObject o = new JSONObject();
             try {
@@ -551,6 +582,8 @@ public class EqStore {
     private final List<BtDeviceRule> btRules = new ArrayList<>();
     private final List<AppPresetRule> appRules = new ArrayList<>();
     private volatile Settings settings = new Settings();
+    /** DSP snapshot of the active preset taken when the lock turned on. Not persisted. */
+    private EqPreset lockedSnapshot;
 
     public static synchronized EqStore get(Context ctx) {
         if (instance == null) {
@@ -637,6 +670,21 @@ public class EqStore {
             prefs.edit().putBoolean(KEY_NEON_GREEN_MIGRATED, true).apply();
             save();
         }
+        if (settings.presetLocked) captureLockedSnapshot();
+    }
+
+    /** Caller holds the store lock, or this is {@link #load()} on the constructing thread. */
+    private void captureLockedSnapshot() {
+        EqPreset p = findPreset(settings.activePresetId);
+        lockedSnapshot = p == null ? null : p.copy(p.id, p.name, p.builtIn);
+    }
+
+    private void revertLockedPreset(EqPreset mutated) {
+        if (lockedSnapshot == null || mutated == null || mutated.id == null) return;
+        if (!mutated.id.equals(lockedSnapshot.id)) return;
+        mutated.restoreFrom(lockedSnapshot);
+        EqPreset listed = findPreset(mutated.id);
+        if (listed != null && listed != mutated) listed.restoreFrom(lockedSnapshot);
     }
 
     /**
@@ -671,11 +719,17 @@ public class EqStore {
         }
     }
 
-    /** Serialise and commit on the calling thread. */
+    /** Serialise and commit on the calling thread. Encodes copies taken at the start. */
     public synchronized void saveNow() {
         dirty = false;
+        EqPreset[] presetSnap = new EqPreset[presets.size()];
+        for (int i = 0; i < presets.size(); i++) {
+            EqPreset p = presets.get(i);
+            presetSnap[i] = p.copy(p.id, p.name, p.builtIn);
+        }
+        Settings settingsSnap = settings.copy();
         JSONArray pArr = new JSONArray();
-        for (EqPreset p : presets) pArr.put(p.toJson());
+        for (EqPreset p : presetSnap) pArr.put(p.toJson());
         JSONArray bArr = new JSONArray();
         for (BtDeviceRule r : btRules) bArr.put(r.toJson());
         JSONArray aArr = new JSONArray();
@@ -684,7 +738,7 @@ public class EqStore {
                 .putString(KEY_PRESETS, pArr.toString())
                 .putString(KEY_BT_RULES, bArr.toString())
                 .putString(KEY_APP_RULES, aArr.toString())
-                .putString(KEY_SETTINGS, settings.toJson().toString())
+                .putString(KEY_SETTINGS, settingsSnap.toJson().toString())
                 .apply();
     }
 
@@ -816,11 +870,29 @@ public class EqStore {
     public void updateSettings(SettingsChange change) {
         if (change == null) return;
         synchronized (this) {
+            String beforeId = settings.activePresetId;
+            boolean beforeLocked = settings.presetLocked;
             Settings next = settings.copy();
             change.apply(next);
             settings = next;
+            boolean idChanged = settings.activePresetId == null
+                    ? beforeId != null
+                    : !settings.activePresetId.equals(beforeId);
+            boolean snapshotStale = lockedSnapshot == null
+                    || lockedSnapshot.id == null
+                    || !lockedSnapshot.id.equals(settings.activePresetId);
+            if (!settings.presetLocked) {
+                lockedSnapshot = null;
+            } else if (!beforeLocked || idChanged || snapshotStale) {
+                captureLockedSnapshot();
+            }
         }
         save();
+    }
+
+    /** Freeze or release the active preset. Turning the lock on snapshots it first. */
+    public void setPresetLocked(boolean locked) {
+        updateSettings(s -> s.presetLocked = locked);
     }
     public synchronized List<EqPreset> getPresets() { return new ArrayList<>(presets); }
 
@@ -848,13 +920,17 @@ public class EqStore {
         if (p == null && !presets.isEmpty()) {
             p = presets.get(0);
             settings.activePresetId = p.id;
+            if (settings.presetLocked) captureLockedSnapshot();
+            save();
         }
         return p;
     }
 
     public synchronized void setActivePreset(String id) {
         if (findPreset(id) != null) {
+            boolean changed = !id.equals(settings.activePresetId);
             settings.activePresetId = id;
+            if (changed && settings.presetLocked) captureLockedSnapshot();
             save();
         }
     }
@@ -873,21 +949,33 @@ public class EqStore {
         next %= n;
         if (next < 0) next += n;
         EqPreset p = presets.get(next);
+        boolean changed = !p.id.equals(settings.activePresetId);
         settings.activePresetId = p.id;
+        if (changed && settings.presetLocked) captureLockedSnapshot();
         save();
         return p;
     }
 
-    public synchronized void addOrUpdatePreset(EqPreset preset) {
+    /**
+     * @return false when the preset is null or the lock refused a write to the active preset.
+     *         A refused write puts the lock snapshot back onto the live object and does not save.
+     */
+    public synchronized boolean addOrUpdatePreset(EqPreset preset) {
+        if (preset == null || preset.id == null) return false;
+        if (settings.presetLocked && preset.id.equals(settings.activePresetId)) {
+            revertLockedPreset(preset);
+            return false;
+        }
         for (int i = 0; i < presets.size(); i++) {
             if (presets.get(i).id.equals(preset.id)) {
                 presets.set(i, preset);
                 save();
-                return;
+                return true;
             }
         }
         presets.add(preset);
         save();
+        return true;
     }
 
     public synchronized boolean deletePreset(String id) {
@@ -895,10 +983,15 @@ public class EqStore {
         for (int i = 0; i < presets.size(); i++) {
             if (presets.get(i).id.equals(id)) {
                 presets.remove(i);
-                if (id.equals(settings.activePresetId)) settings.activePresetId = presets.get(0).id;
+                boolean activeRemoved = id.equals(settings.activePresetId);
+                if (activeRemoved) settings.activePresetId = presets.get(0).id;
                 if (id.equals(settings.phonePresetId)) settings.phonePresetId = presets.get(0).id;
                 if (id.equals(settings.wiredPresetId)) settings.wiredPresetId = presets.get(0).id;
                 if (id.equals(settings.comparePresetId)) settings.comparePresetId = null;
+                if (settings.presetLocked && (activeRemoved || lockedSnapshot == null
+                        || findPreset(lockedSnapshot.id) == null)) {
+                    captureLockedSnapshot();
+                }
                 save();
                 return true;
             }
@@ -1064,6 +1157,7 @@ public class EqStore {
             settings.activePresetId = p.id;
             count = 1;
         }
+        if (settings.presetLocked) captureLockedSnapshot();
         save();
         return count;
     }

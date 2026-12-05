@@ -30,8 +30,8 @@ public final class KokerStatus {
     private static final int LONG_MS = 4800;
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static final int KEY_MARK = View.generateViewId();
-    private static final int KEY_HIDE = View.generateViewId();
+    private static final int KEY_MARK = R.id.koker_status_banner;
+    private static final int KEY_HIDE = R.id.koker_status_hide;
 
     private KokerStatus() {}
 
@@ -90,15 +90,25 @@ public final class KokerStatus {
 
         Runnable pending = (Runnable) banner.getTag(KEY_HIDE);
         if (pending != null) MAIN.removeCallbacks(pending);
+        // Cancel any in-flight fade before showing the new message. On some API levels a
+        // cancelled animator still runs its withEndAction; doing this while the old hideTask
+        // is still the current tag means that stale end action can only hide the old message.
+        banner.animate().cancel();
 
         final TextView target = banner;
-        Runnable hideTask = () -> target.animate().alpha(0f).setDuration(160)
-                .withEndAction(() -> target.setVisibility(View.GONE)).start();
+        final Runnable[] hideTaskHolder = new Runnable[1];
+        hideTaskHolder[0] = () -> target.animate().alpha(0f).setDuration(160)
+                .withEndAction(() -> {
+                    // A newer message replaces the tag; only hide if we are still current.
+                    if (target.getTag(KEY_HIDE) == hideTaskHolder[0]) {
+                        target.setVisibility(View.GONE);
+                    }
+                }).start();
+        final Runnable hideTask = hideTaskHolder[0];
         banner.setTag(KEY_HIDE, hideTask);
 
         banner.setText(message);
         banner.setVisibility(View.VISIBLE);
-        banner.animate().cancel();
         banner.setAlpha(0f);
         banner.animate().alpha(1f).setDuration(140).start();
         MAIN.postDelayed(hideTask, durationMs);

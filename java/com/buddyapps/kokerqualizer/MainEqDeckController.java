@@ -79,6 +79,7 @@ class MainEqDeckController {
             host.refreshAllUi(false);
         });
         btnFreqLayout = addToolbarPill(tools, "ISO", gap, v -> {
+            if (store.getSettings().presetLocked) { host.showLockedToast(); return; }
             EqStore.EqPreset p = store.getActivePreset();
             if (p == null) return;
             pushUndo(p);
@@ -132,8 +133,7 @@ class MainEqDeckController {
             host.refreshAllUi(false);
         });
         btnLock = addToolbarPill(tools, "Free", gap, v -> {
-            store.updateSettings(s -> s.presetLocked = !s.presetLocked);
-            store.save();
+            store.setPresetLocked(!store.getSettings().presetLocked);
             host.refreshAllUi(false);
         });
         btnUndo = addToolbarPill(tools, "↶", gap, v -> performUndo());

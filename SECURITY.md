@@ -33,9 +33,10 @@ believe the description is inaccurate:
 - **Widget receivers are exported** (the launcher requires it) and are authenticated with a private
   random token — see `WidgetActionAuth.java`.
 - **`BluetoothAndBootReceiver` is exported** so the platform can deliver `BOOT_COMPLETED` and the
-  Bluetooth ACL/A2DP broadcasts. It now declares *only* those protected actions; the audio-effect
-  session actions are received by `EqService` at runtime instead, so another app cannot drive
-  session attach/detach through the manifest ([audit P1-1](docs/AUDIT-2026-12-04.md#p1-1)).
+  Bluetooth ACL/A2DP broadcasts. It declares *only* those protected actions. Audio-effect session
+  open/close is registered at runtime by `EqService`, and that receiver has to stay exported so
+  music apps can reach it. A session id is applied only when the platform reports that playback;
+  a broadcast any app can forge is ignored ([audit P1-1](docs/AUDIT-2026-12-04.md#p1-1)).
 
 ## Privacy & Local-Only Design
 
