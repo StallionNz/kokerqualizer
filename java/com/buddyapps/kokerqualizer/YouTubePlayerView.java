@@ -62,6 +62,13 @@ public class YouTubePlayerView extends FrameLayout {
     private volatile boolean iframeLoaded = false;
     /** Watch page shows the current video only; playlist id is kept for app Next/Prev. */
     private volatile boolean videoOnly = false;
+    /**
+     * Host of the last page this view committed or loaded. The JS bridge reads it from the
+     * WebView thread, so it is not {@code WebView.getUrl()}, which must run on the UI thread.
+     */
+    private volatile String committedDocumentHost = null;
+    /** Last URL this view itself loaded, so a late about:blank callback cannot clear it. */
+    private String lastNavigationUrl = null;
     private int revealGen = 0;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
@@ -110,20 +117,13 @@ public class YouTubePlayerView extends FrameLayout {
                 String scheme = uri.getScheme();
                 if (scheme == null) return true;
                 String lower = scheme.toLowerCase(java.util.Locale.US);
-                // Only dangerous schemes are blocked; http/mailto/tel/market/intent links
-                // are handed to the apps that can actually open them.
+                boolean trustedHttps = "https".equals(lower) && isTrustedYouTubeHost(uri.getHost());
+                // Subframes may load player media. They never leave the WebView via startActivity.
+                if (!request.isForMainFrame()) return !trustedHttps;
                 if ("javascript".equals(lower) || "file".equals(lower)
                         || "data".equals(lower) || "content".equals(lower)) return true;
-                if ("https".equals(lower) && isTrustedYouTubeHost(uri.getHost())) return false;
-                try {
-                    android.content.Intent ext = "intent".equals(lower)
-                            ? android.content.Intent.parseUri(uri.toString(), android.content.Intent.URI_INTENT_SCHEME)
-                            : new android.content.Intent(android.content.Intent.ACTION_VIEW, uri);
-                    if (ext == null) return true;
-                    ext.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
-                    if ("intent".equals(lower)) ext.addCategory(android.content.Intent.CATEGORY_BROWSABLE);
-                    getContext().startActivity(ext);
-                } catch (Throwable ignored) {}
+                if (trustedHttps) return false;
+                launchExternal(uri);
                 return true;
             }
 
@@ -150,6 +150,7 @@ public class YouTubePlayerView extends FrameLayout {
             @Override
             public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
                 super.doUpdateVisitedHistory(view, url, isReload);
+                noteCommittedUrl(url);
                 // Re-assert the host allowlist on every committed navigation, not only on
                 // the interceptable ones (audit P1-3). A non-allowlisted HTTPS page that got
                 // this far is stopped and handed to the system browser instead.
@@ -159,17 +160,13 @@ public class YouTubePlayerView extends FrameLayout {
                 if (scheme == null || !"https".equalsIgnoreCase(scheme)) return;
                 if (isTrustedYouTubeHost(uri.getHost())) return;
                 view.stopLoading();
-                try {
-                    android.content.Intent ext =
-                            new android.content.Intent(android.content.Intent.ACTION_VIEW, uri);
-                    ext.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
-                    getContext().startActivity(ext);
-                } catch (Throwable ignored) {}
+                launchExternal(uri);
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
+                noteCommittedUrl(url);
                 // Cookies are flushed on the host lifecycle (MainActivity onPause/onStop and
                 // shutdown), not in the page-render hot path (audit P1-4).
                 if ((fullWebMode || usingWebFallback) && url != null && url.contains("youtube.com")) {
@@ -329,7 +326,7 @@ public class YouTubePlayerView extends FrameLayout {
         iframeLoaded = false;
         playerReady = false;
         initialIframeVideoId = null;
-        webView.loadUrl(url);
+        loadWebUrl(url);
     }
     public void stopAndReset() {
         isPlaying = false;
@@ -342,7 +339,7 @@ public class YouTubePlayerView extends FrameLayout {
         pendingVideoId = null;
         try {
             webView.stopLoading();
-            webView.loadUrl("about:blank");
+            loadWebUrl("about:blank");
         } catch (Throwable ignored) {}
         if (listener != null) listener.onPlaybackStateChanged(false);
     }
@@ -372,7 +369,7 @@ public class YouTubePlayerView extends FrameLayout {
                 if (!url.isEmpty()) {
                     wantAutoplay = isPlaying;
                     if (!fullWebMode) usingWebFallback = true;
-                    webView.loadUrl(url);
+                    loadWebUrl(url);
                 }
                 revealVideo();
             }
@@ -385,7 +382,7 @@ public class YouTubePlayerView extends FrameLayout {
                 loadTrack(currentVideoId, currentPlaylistId, isPlaying);
             } else if (fullWebMode) {
                 String url = watchUrl(currentVideoId, currentPlaylistId, false);
-                if (!url.isEmpty()) webView.loadUrl(url);
+                if (!url.isEmpty()) loadWebUrl(url);
             }
         }
     }
@@ -410,11 +407,11 @@ public class YouTubePlayerView extends FrameLayout {
         if (currentVideoId != null && !currentVideoId.isEmpty()) {
             loadTrack(currentVideoId, currentPlaylistId, isPlaying);
         } else if (full && currentPlaylistId != null && !currentPlaylistId.isEmpty() && !videoOnly) {
-            webView.loadUrl("https://m.youtube.com/playlist?list=" + sanitize(currentPlaylistId));
+            loadWebUrl("https://m.youtube.com/playlist?list=" + sanitize(currentPlaylistId));
         } else if (full) {
             // Fresh install / no playlist yet: still show YouTube so sign-in and
             // browsing work, instead of an empty black WebView.
-            webView.loadUrl("https://m.youtube.com/");
+            loadWebUrl("https://m.youtube.com/");
         }
     }
 
@@ -423,7 +420,7 @@ public class YouTubePlayerView extends FrameLayout {
             usingWebFallback = false;
             if (playlistId != null && !playlistId.isEmpty() && fullWebMode && !videoOnly) {
                 currentPlaylistId = sanitize(playlistId);
-                webView.loadUrl("https://m.youtube.com/playlist?list=" + currentPlaylistId);
+                loadWebUrl("https://m.youtube.com/playlist?list=" + currentPlaylistId);
             }
             return;
         }
@@ -438,7 +435,7 @@ public class YouTubePlayerView extends FrameLayout {
             if (!fullWebMode) usingWebFallback = true;
             String url = watchUrl(safeVid, currentPlaylistId, videoOnly);
             isPlaying = autoplay;
-            webView.loadUrl(url);
+            loadWebUrl(url);
             if (listener != null) listener.onPlaybackStateChanged(isPlaying);
             return;
         }
@@ -507,7 +504,7 @@ public class YouTubePlayerView extends FrameLayout {
         mainHandler.removeCallbacksAndMessages(null);
         try {
             webView.stopLoading();
-            webView.loadUrl("about:blank");
+            loadWebUrl("about:blank");
             webView.destroy();
         } catch (Throwable ignored) {}
     }
@@ -540,6 +537,8 @@ public class YouTubePlayerView extends FrameLayout {
                 + "window.kokerSpeed=function(s){ if(player){ try{player.setPlaybackRate(s);}catch(e){} } };"
                 + "</script></body></html>";
 
+        lastNavigationUrl = "https://www.youtube.com";
+        adoptDocumentUrl("https://www.youtube.com");
         webView.loadDataWithBaseURL("https://www.youtube.com", html, "text/html", "UTF-8", null);
     }
 
@@ -593,20 +592,88 @@ public class YouTubePlayerView extends FrameLayout {
     }
 
     private static boolean isTrustedYouTubeHost(String host) {
-        if (host == null) return false;
-        String h = host.toLowerCase(java.util.Locale.US);
-        return h.equals("youtube.com") || h.endsWith(".youtube.com")
-                || h.equals("youtu.be")
-                || h.equals("google.com") || h.endsWith(".google.com")
-                || h.endsWith(".googlevideo.com")
-                || h.endsWith(".googleapis.com")
-                || h.endsWith(".gstatic.com")
-                || h.endsWith(".ytimg.com");
+        return YouTubeUrls.isTrustedNavigationHost(host);
+    }
+
+    private void loadWebUrl(String url) {
+        lastNavigationUrl = url;
+        adoptDocumentUrl(url);
+        webView.loadUrl(url);
+    }
+
+    /**
+     * A committed URL updates the bridge host. A late non-https callback, usually about:blank from
+     * the previous page, must not clear a YouTube document this view has already loaded.
+     */
+    private void noteCommittedUrl(String url) {
+        if (url != null && lastNavigationUrl != null && !url.equals(lastNavigationUrl)
+                && committedDocumentHost != null) {
+            String scheme = null;
+            try {
+                scheme = android.net.Uri.parse(url).getScheme();
+            } catch (Throwable ignored) {}
+            if (scheme == null || !"https".equalsIgnoreCase(scheme)) return;
+        }
+        if (url != null) lastNavigationUrl = url;
+        adoptDocumentUrl(url);
+    }
+
+    /** Remember the committed document host for the JS bridge. Null unless the URL is https. */
+    private void adoptDocumentUrl(String url) {
+        String host = null;
+        try {
+            if (url != null) {
+                android.net.Uri uri = android.net.Uri.parse(url);
+                if (uri.getScheme() != null && "https".equalsIgnoreCase(uri.getScheme())) {
+                    host = uri.getHost();
+                }
+            }
+        } catch (Throwable ignored) {}
+        committedDocumentHost = host;
+    }
+
+    private boolean bridgeFromYouTubeDocument() {
+        return YouTubeUrls.isYouTubeDocumentHost(committedDocumentHost);
+    }
+
+    /**
+     * Hand a main-frame link to another app. Intent URIs lose their component, selector and
+     * package so a page cannot launch a non-exported activity inside this app, and grant flags
+     * are stripped so the target is not handed this app's URI permissions.
+     */
+    private void launchExternal(android.net.Uri uri) {
+        if (uri == null) return;
+        String scheme = uri.getScheme();
+        if (scheme == null) return;
+        String lower = scheme.toLowerCase(java.util.Locale.US);
+        if ("javascript".equals(lower) || "file".equals(lower)
+                || "data".equals(lower) || "content".equals(lower)) return;
+        try {
+            android.content.Intent ext;
+            if ("intent".equals(lower)) {
+                ext = android.content.Intent.parseUri(uri.toString(), android.content.Intent.URI_INTENT_SCHEME);
+                if (ext == null) return;
+                ext.setComponent(null);
+                ext.setSelector(null);
+                ext.setPackage(null);
+                ext.addCategory(android.content.Intent.CATEGORY_BROWSABLE);
+                ext.setFlags(ext.getFlags() & ~(
+                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        | android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                        | android.content.Intent.FLAG_GRANT_PREFIX_URI_PERMISSION));
+            } else {
+                ext = new android.content.Intent(android.content.Intent.ACTION_VIEW, uri);
+            }
+            ext.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(ext);
+        } catch (Throwable ignored) {}
     }
 
     private class JsBridge {
         @JavascriptInterface
         public void onReady() {
+            if (!bridgeFromYouTubeDocument()) return;
             mainHandler.post(() -> {
                 playerReady = true;
                 String pending = pendingVideoId;
@@ -619,6 +686,7 @@ public class YouTubePlayerView extends FrameLayout {
 
         @JavascriptInterface
         public String nextTrackId() {
+            if (!bridgeFromYouTubeDocument()) return "";
             Listener l = listener;
             if (l == null) return "";
             String id = l.nextTrackIdForAutoplay();
@@ -638,6 +706,7 @@ public class YouTubePlayerView extends FrameLayout {
         /** Same-page player API missed. Load the watch page the way Next does. */
         @JavascriptInterface
         public void openCurrentWatch() {
+            if (!bridgeFromYouTubeDocument()) return;
             mainHandler.post(() -> {
                 if (webView == null || currentVideoId == null || currentVideoId.isEmpty()) return;
                 if (!(fullWebMode || usingWebFallback || videoOnly)) {
@@ -650,13 +719,14 @@ public class YouTubePlayerView extends FrameLayout {
                 if (!url.contains("autoplay=")) url += "&autoplay=1";
                 wantAutoplay = true;
                 isPlaying = true;
-                webView.loadUrl(url);
+                loadWebUrl(url);
                 if (listener != null) listener.onPlaybackStateChanged(true);
             });
         }
 
         @JavascriptInterface
         public void onState(int state) {
+            if (!bridgeFromYouTubeDocument()) return;
             mainHandler.post(() -> {
                 if (state == 1) {
                     isPlaying = true;
@@ -676,6 +746,7 @@ public class YouTubePlayerView extends FrameLayout {
 
         @JavascriptInterface
         public void onError(int code) {
+            if (!bridgeFromYouTubeDocument()) return;
             mainHandler.post(() -> {
                 if ((code == 101 || code == 150 || code == 153) && currentVideoId != null) {
                     usingWebFallback = true;
@@ -684,7 +755,7 @@ public class YouTubePlayerView extends FrameLayout {
                     playerReady = false;
                     String url = watchUrl(currentVideoId, currentPlaylistId, videoOnly);
                     if (url.isEmpty()) return;
-                    webView.loadUrl(url);
+                    loadWebUrl(url);
                     if (listener != null) {
                         listener.onPlaybackStateChanged(true);
                         listener.onFallbackToFullWeb(

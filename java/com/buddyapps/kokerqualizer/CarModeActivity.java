@@ -549,14 +549,24 @@ public class CarModeActivity extends Activity {
             sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                     if (!fromUser) return;
+                    if (store.getSettings().presetLocked) {
+                        seekBar.setProgress(Math.round(active.bassBoost));
+                        return;
+                    }
                     active.bassBoost = progress;
                     bLabel.setText(String.format(Locale.US, getString(R.string.car_bass_boost),
                             EqStore.bassStyleName(active.bassStyle), progress));
                     engine.applyCurrent();
                 }
-                @Override public void onStartTrackingTouch(SeekBar seekBar) { userDragging = true; }
+                @Override public void onStartTrackingTouch(SeekBar seekBar) {
+                    userDragging = true;
+                    if (store.getSettings().presetLocked) {
+                        KokerStatus.show(CarModeActivity.this, R.string.status_preset_locked);
+                    }
+                }
                 @Override public void onStopTrackingTouch(SeekBar seekBar) {
                     userDragging = false;
+                    if (store.getSettings().presetLocked) return;
                     store.addOrUpdatePreset(active);
                     EqService.startOrRefresh(CarModeActivity.this);
                 }
@@ -592,19 +602,23 @@ public class CarModeActivity extends Activity {
                     v -> Math.round(v) + "%",
                     new RotaryKnobView.Listener() {
                         @Override public void onValueChanging(float value) {
+                            if (store.getSettings().presetLocked) return;
                             userDragging = true;
                             active.bassBoost = value;
                             engine.applyCurrent();
                         }
                         @Override public void onValueFinished(float value) {
                             userDragging = false;
+                            if (store.getSettings().presetLocked) return;
                             store.addOrUpdatePreset(active);
                             EqService.startOrRefresh(CarModeActivity.this);
                         }
-                        @Override public void onLockedTouch() {}
+                        @Override public void onLockedTouch() {
+                            KokerStatus.show(CarModeActivity.this, R.string.status_preset_locked);
+                        }
                     });
             bassKnob.setValue(active.bassBoost);
-            bassKnob.setStyle(accent, s.eqEnabled, false);
+            bassKnob.setStyle(accent, s.eqEnabled, s.presetLocked);
         }
         left.addView(bassKnob, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));

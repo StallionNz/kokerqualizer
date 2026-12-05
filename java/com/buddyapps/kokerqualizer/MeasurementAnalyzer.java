@@ -218,6 +218,36 @@ public final class MeasurementAnalyzer {
         return powerSpectrum(toFloats(pcm, offset, FFT_SIZE), 0, FFT_SIZE);
     }
 
+    /**
+     * Joins short microphone reads into {@link #FFT_SIZE} frames. A read shorter than one frame
+     * stays pending; a longer read can complete more than one frame. Each returned frame is its
+     * own copy.
+     */
+    public static final class PcmFramer {
+        private final short[] pending = new short[FFT_SIZE];
+        private int filled;
+
+        public int filled() { return filled; }
+
+        public java.util.List<short[]> append(short[] src, int length) {
+            java.util.ArrayList<short[]> frames = new java.util.ArrayList<>();
+            if (src == null || length <= 0) return frames;
+            int len = Math.min(length, src.length);
+            int off = 0;
+            while (off < len) {
+                int n = Math.min(FFT_SIZE - filled, len - off);
+                System.arraycopy(src, off, pending, filled, n);
+                filled += n;
+                off += n;
+                if (filled == FFT_SIZE) {
+                    frames.add(java.util.Arrays.copyOf(pending, FFT_SIZE));
+                    filled = 0;
+                }
+            }
+            return frames;
+        }
+    }
+
     /** PCM-16 samples mapped to -1..1. Out-of-range indices become silence. */
     public static float[] toFloats(short[] pcm, int offset, int n) {
         if (pcm == null || n <= 0) return new float[0];

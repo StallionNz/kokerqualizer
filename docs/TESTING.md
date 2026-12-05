@@ -46,6 +46,7 @@ javac --release 8 -classpath "$PLATFORM" -d build/test \
     java/com/buddyapps/kokerqualizer/YouTubeStore.java \
     java/com/buddyapps/kokerqualizer/YouTubePlaylistSync.java \
     java/com/buddyapps/kokerqualizer/YouTubeUrls.java \
+    java/com/buddyapps/kokerqualizer/AudioSessionGate.java \
     java/com/buddyapps/kokerqualizer/KokerWork.java \
     tests/android/util/Base64.java tests/KokerUnitTests.java
 
@@ -73,7 +74,9 @@ plain JVM.
 | Labels | `limiterCeilingLabel`, `bassStyleName`, `reverbName` — including unknown-index fallback |
 | Share codes | `KOKER1:` encode/decode round-trip |
 | Catalog | `AutoEqCatalog` profile caching |
-| YouTube parsing | playlist URL parsing across both known page schemas |
+| YouTube parsing | playlist URL parsing across both known page schemas, and the player host allowlist (document hosts versus sign-in, media and rejected Google hosts) |
+| Session broadcasts | `AudioSessionGate` accepts an observed playback, delays a session the platform did not list, and rejects an unknown open that names no package |
+| Measurement capture | `PcmFramer` joins short microphone reads into one FFT frame and keeps the leftover tail |
 | Gain curve | `computeEffectiveGains` — flat preset, ±18 dB clamp, NaN/Infinity bands, tilt, loudness weight, solo window, highway boost ([P2-8](AUDIT-2026-12-04.md#p2-8)) |
 | Auto-gain | `peakGainDb` and `autoGainCompDb` — threshold, 0.55 dB/dB slope, 12 dB cap, non-finite input |
 | Band mapping | `interpolateGainAt` / `resampleGains` — log-axis midpoint, endpoint clamping, monotonicity, empty and null layouts ([P2-7](AUDIT-2026-12-04.md#p2-7)) |

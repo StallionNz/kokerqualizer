@@ -250,37 +250,49 @@ class BubblePopupController {
         popBassLbl = makeSliderLabel("Bass Boost");
         card.addView(popBassLbl);
         popBassSeek = makePopupSeek(100, progress -> {
-            EqStore.EqPreset p = EqStore.get(ctx).getActivePreset();
-            if (p != null) {
-                p.bassBoost = progress;
-                popBassLbl.setText(String.format(Locale.US, "Bass Boost (%s): %d%%", EqStore.bassStyleName(p.bassStyle), progress));
-                EqEngine.get(ctx).applyCurrent();
+            EqStore store = EqStore.get(ctx);
+            EqStore.EqPreset p = store.getActivePreset();
+            if (p == null) return;
+            if (store.getSettings().presetLocked) {
+                popBassSeek.setProgress(Math.round(p.bassBoost));
+                return;
             }
+            p.bassBoost = progress;
+            popBassLbl.setText(String.format(Locale.US, "Bass Boost (%s): %d%%", EqStore.bassStyleName(p.bassStyle), progress));
+            EqEngine.get(ctx).applyCurrent();
         });
         card.addView(popBassSeek);
 
         popMbcLbl = makeSliderLabel("Punch (3-Band MBC)");
         card.addView(popMbcLbl);
         popMbcSeek = makePopupSeek(100, progress -> {
-            EqStore.EqPreset p = EqStore.get(ctx).getActivePreset();
-            if (p != null) {
-                p.punchMbc = progress;
-                popMbcLbl.setText(String.format(Locale.US, "Punch (MBC): %d%%", progress));
-                EqEngine.get(ctx).applyCurrent();
+            EqStore store = EqStore.get(ctx);
+            EqStore.EqPreset p = store.getActivePreset();
+            if (p == null) return;
+            if (store.getSettings().presetLocked) {
+                popMbcSeek.setProgress(Math.round(p.punchMbc));
+                return;
             }
+            p.punchMbc = progress;
+            popMbcLbl.setText(String.format(Locale.US, "Punch (MBC): %d%%", progress));
+            EqEngine.get(ctx).applyCurrent();
         });
         card.addView(popMbcSeek);
 
         popPreampLbl = makeSliderLabel("Preamp");
         card.addView(popPreampLbl);
         popPreampSeek = makePopupSeek(240, progress -> {
-            EqStore.EqPreset p = EqStore.get(ctx).getActivePreset();
-            if (p != null) {
-                float db = (progress - 120) / 10f;
-                p.preampDb = db;
-                popPreampLbl.setText(String.format(Locale.US, "Preamp: %+.1f dB", db));
-                EqEngine.get(ctx).applyCurrent();
+            EqStore store = EqStore.get(ctx);
+            EqStore.EqPreset p = store.getActivePreset();
+            if (p == null) return;
+            if (store.getSettings().presetLocked) {
+                popPreampSeek.setProgress(Math.round(p.preampDb * 10f) + 120);
+                return;
             }
+            float db = (progress - 120) / 10f;
+            p.preampDb = db;
+            popPreampLbl.setText(String.format(Locale.US, "Preamp: %+.1f dB", db));
+            EqEngine.get(ctx).applyCurrent();
         });
         card.addView(popPreampSeek);
 
@@ -368,12 +380,19 @@ class BubblePopupController {
                 if (!fromUser) return;
                 cb.onChange(progress);
             }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) { userDraggingSlider = true; }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {
+                userDraggingSlider = true;
+                if (EqStore.get(ctx).getSettings().presetLocked) {
+                    KokerStatus.show(ctx, R.string.status_preset_locked);
+                }
+            }
             @Override public void onStopTrackingTouch(SeekBar seekBar) {
                 userDraggingSlider = false;
-                EqStore.EqPreset p = EqStore.get(ctx).getActivePreset();
+                EqStore store = EqStore.get(ctx);
+                if (store.getSettings().presetLocked) return;
+                EqStore.EqPreset p = store.getActivePreset();
                 if (p != null) {
-                    EqStore.get(ctx).addOrUpdatePreset(p);
+                    store.addOrUpdatePreset(p);
                     EqService.startOrRefresh(ctx);
                 }
             }

@@ -166,10 +166,11 @@ public class EqEngine {
 
     public synchronized boolean autoTrimPreamp() {
         EqStore store = EqStore.get(appCtx);
+        if (store.getSettings().presetLocked) return false;
         EqStore.EqPreset p = store.getActivePreset();
         if (p == null) return false;
         p.preampDb = EqStore.clamp(Math.round((p.preampDb - 2.0f) * 10f) / 10f, -12f, 12f);
-        store.addOrUpdatePreset(p);
+        if (!store.addOrUpdatePreset(p)) return false;
         clipCount = 0;
         applyCurrent();
         return true;

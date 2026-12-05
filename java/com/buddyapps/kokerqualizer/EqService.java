@@ -16,12 +16,16 @@ import android.content.res.Configuration;
 import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
+import android.media.AudioPlaybackConfiguration;
 import android.media.audiofx.AudioEffect;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.util.Log;
+
+import java.lang.reflect.Method;
+import java.util.List;
 
 public class EqService extends Service {
     private static final String TAG = "KokerEqService";
@@ -53,6 +57,14 @@ public class EqService extends Service {
     private boolean isForeground = false;
     private boolean wiredPluggedLast = false;
     private final Handler appPollHandler = new Handler(Looper.getMainLooper());
+    /** Bumped on every session broadcast so a delayed check from an older one does not fire. */
+    private int pendingSessionGen = 0;
+    /** AudioPlaybackConfiguration.PLAYER_STATE_STARTED. The compile stub omits the getter. */
+    private static final int PLAYER_STATE_STARTED = 2;
+    /** AudioPlaybackConfiguration.PLAYER_STATE_PAUSED. */
+    private static final int PLAYER_STATE_PAUSED = 3;
+    private static final long SESSION_OPEN_RETRY_MS = 350L;
+    private static final long SESSION_CLOSE_RETRY_MS = 500L;
     private String lastAutoAppPkg = null;
     private final Runnable appWatchTick = new Runnable() {
         @Override
@@ -264,13 +276,9 @@ public class EqService extends Service {
                 if (intent == null || intent.getAction() == null) return;
                 String a = intent.getAction();
                 if (AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION.equals(a)) {
-                    int sid = intent.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION, 0);
-                    EqEngine.get(context).onExternalSessionOpened(sid);
-                    updateNotificationAndUi();
+                    handleSessionBroadcast(true, intent);
                 } else if (AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION.equals(a)) {
-                    int sid = intent.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION, 0);
-                    EqEngine.get(context).onExternalSessionClosed(sid);
-                    updateNotificationAndUi();
+                    handleSessionBroadcast(false, intent);
                 } else if ("android.media.VOLUME_CHANGED_ACTION".equals(a)) {
                     if (EqStore.get(context).getSettings().autoLoudness) {
                         EqEngine.get(context).applyCurrent();
@@ -305,11 +313,109 @@ public class EqService extends Service {
         f.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
         f.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
         f.addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED);
+        // Music apps send these from other processes, so the receiver stays exported.
+        // A forged open or close is ignored unless the session is an observed playback.
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(dynamicReceiver, f, Context.RECEIVER_EXPORTED);
         } else {
             registerReceiver(dynamicReceiver, f);
         }
+    }
+
+    private void handleSessionBroadcast(boolean open, Intent intent) {
+        int sid = intent.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION, 0);
+        if (sid <= 0) return;
+        final int gen = ++pendingSessionGen;
+        int observation = observePlaybackSession(sid);
+        int decision = open
+                ? AudioSessionGate.onOpen(observation, legacySessionOpenTrusted(intent))
+                : AudioSessionGate.onClose(observation);
+        if (decision == AudioSessionGate.ACCEPT) {
+            applySessionBroadcast(open, sid);
+            return;
+        }
+        if (decision == AudioSessionGate.REJECT) {
+            KokerLog.w(TAG, "ignored audio-session " + (open ? "open " : "close ") + sid);
+            return;
+        }
+        long delay = open ? SESSION_OPEN_RETRY_MS : SESSION_CLOSE_RETRY_MS;
+        appPollHandler.postDelayed(() -> {
+            if (gen != pendingSessionGen) return;
+            int later = observePlaybackSession(sid);
+            boolean accept = open ? later > 0 : later <= 0;
+            if (accept) {
+                applySessionBroadcast(open, sid);
+            } else {
+                KokerLog.w(TAG, "ignored audio-session " + (open ? "open " : "close ") + sid);
+            }
+        }, delay);
+    }
+
+    private void applySessionBroadcast(boolean open, int sid) {
+        if (open) EqEngine.get(this).onExternalSessionOpened(sid);
+        else EqEngine.get(this).onExternalSessionClosed(sid);
+        updateNotificationAndUi();
+    }
+
+    /**
+     * @return 1 if this session is started or paused, 0 if playback configs are visible and this
+     *         session is not among them, -1 if session ids cannot be read (API below 31, or a
+     *         stub). getAudioSessionId and getPlayerState are invoked by reflection because the
+     *         compile SDK jar does not declare them.
+     */
+    private int observePlaybackSession(int sessionId) {
+        if (sessionId <= 0) return 0;
+        AudioManager am;
+        try {
+            am = (AudioManager) getSystemService(AUDIO_SERVICE);
+        } catch (Throwable t) {
+            return -1;
+        }
+        if (am == null) return -1;
+        List<AudioPlaybackConfiguration> configs;
+        try {
+            configs = am.getActivePlaybackConfigurations();
+        } catch (Throwable t) {
+            return -1;
+        }
+        if (configs == null) return -1;
+        boolean sawSessionMethod = false;
+        for (int i = 0; i < configs.size(); i++) {
+            AudioPlaybackConfiguration c = configs.get(i);
+            if (c == null) continue;
+            Integer sid = invokeInt(c, "getAudioSessionId");
+            if (sid == null) continue;
+            sawSessionMethod = true;
+            if (sid != sessionId) continue;
+            Integer state = invokeInt(c, "getPlayerState");
+            if (state == null || state == PLAYER_STATE_STARTED || state == PLAYER_STATE_PAUSED) {
+                return 1;
+            }
+        }
+        return sawSessionMethod ? 0 : -1;
+    }
+
+    /** API below 31 cannot match session ids. Require a package name and some active playback. */
+    private boolean legacySessionOpenTrusted(Intent intent) {
+        String pkg = intent.getStringExtra(AudioEffect.EXTRA_PACKAGE_NAME);
+        if (pkg == null || pkg.trim().isEmpty()) return false;
+        try {
+            AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+            if (am == null) return false;
+            List<AudioPlaybackConfiguration> configs = am.getActivePlaybackConfigurations();
+            return configs != null && !configs.isEmpty();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static Integer invokeInt(Object target, String name) {
+        try {
+            Method m = target.getClass().getMethod(name);
+            Object v = m.invoke(target);
+            if (v instanceof Integer) return (Integer) v;
+        } catch (Throwable ignored) {}
+        return null;
     }
 
     @SuppressWarnings("deprecation")

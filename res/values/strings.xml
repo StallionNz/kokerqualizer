@@ -179,6 +179,7 @@
     <string name="status_export_done">Backup saved!</string>
     <string name="status_export_failed_reason">Export failed: %1$s</string>
     <string name="status_import_failed">Import failed: invalid JSON</string>
+    <string name="status_import_failed_reason">Import failed: %1$s</string>
     <string name="status_import_done">Imported %1$d preset(s)!</string>
     <string name="status_backup_no_app">No app available to export backup</string>
     <string name="status_file_picker_unavailable">File picker unavailable</string>

@@ -223,7 +223,7 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
         });
 
         vizCtrl = new MainVisualizerController(this, store, engine, new MainVisualizerController.Host() {
-            @Override public void requestAudioPermission() { requestAudioPermission(); }
+            @Override public void requestAudioPermission() { MainActivity.this.requestAudioPermission(); }
             @Override public void onSpectrumModeChanged() { refreshAllUi(false); }
             @Override public void onAutoTrimApplied() {
                 refreshAllUi(true);

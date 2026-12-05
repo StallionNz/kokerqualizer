@@ -80,7 +80,7 @@ through 16.
 <!-- versions:start -->
 | | |
 |---|---|
-| Version | 2.0.3 (`versionCode` 34) |
+| Version | 2.0.4 (`versionCode` 35) |
 | Min SDK | 28 |
 | Target SDK | 36 |
 | Compile SDK | 36 |

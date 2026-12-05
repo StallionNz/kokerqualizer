@@ -23,8 +23,10 @@ import android.os.SystemClock;
  * few frames while the speaker and any automatic gain control settle, and analyses the rest.
  *
  * <p>Only {@link MeasurementAnalyzer} decides what the recording means; this class only moves audio
- * and reports progress. Every callback is delivered on the main thread, and a cancelled run never
- * delivers a result. No audio is written anywhere.
+ * and reports progress. Short microphone reads are accumulated until they fill one FFT frame, so a
+ * read smaller than {@link MeasurementAnalyzer#FFT_SIZE} is not thrown away. Every callback is
+ * delivered on the main thread, and a cancelled run never delivers a result. No audio is written
+ * anywhere.
  */
 public final class MicMeasurementSession {
 
@@ -158,6 +160,7 @@ public final class MicMeasurementSession {
 
             short[] buffer = new short[MeasurementAnalyzer.FFT_SIZE];
             float[][] spectra = new float[MAX_FRAMES][];
+            MeasurementAnalyzer.PcmFramer framer = new MeasurementAnalyzer.PcmFramer();
             int frames = 0;
             int skipped = 0;
             long clipped = 0;
@@ -179,12 +182,13 @@ public final class MicMeasurementSession {
                     if (Math.abs((int) buffer[i]) >= PCM_RAIL) clipped++;
                 }
                 total += read;
-                if (skipped < SKIP_FRAMES) {
-                    skipped++;
-                    continue;
-                }
-                if (read == MeasurementAnalyzer.FFT_SIZE) {
-                    spectra[frames] = MeasurementAnalyzer.powerSpectrum(buffer, 0);
+                for (short[] frame : framer.append(buffer, read)) {
+                    if (skipped < SKIP_FRAMES) {
+                        skipped++;
+                        continue;
+                    }
+                    if (frames >= MAX_FRAMES) break;
+                    spectra[frames] = MeasurementAnalyzer.powerSpectrum(frame, 0);
                     frames++;
                 }
                 long elapsed = SystemClock.elapsedRealtime() - startMs;

@@ -72,9 +72,10 @@
         </service>
 
         <!-- Exported only for platform-protected broadcasts: BOOT_COMPLETED and the
-             Bluetooth ACL/A2DP stacks. The audio-effect session actions are deliberately
-             NOT declared here: EqService registers them at runtime, so no other app can
-             reach them through the manifest. -->
+             Bluetooth ACL/A2DP stacks. Audio-effect session open/close is not declared
+             here. EqService registers those at runtime as an exported receiver, because
+             music apps in other processes send them, and ignores a session id that is
+             not an observed playback. -->
         <receiver
             android:name=".BluetoothAndBootReceiver"
             android:exported="true">

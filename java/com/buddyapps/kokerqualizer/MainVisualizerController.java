@@ -123,6 +123,10 @@ class MainVisualizerController {
         telemetryTv.setOnClickListener(v -> {
             if (engine.getClipCount() > 0) {
                 UiStyle.hapticTick(v, act);
+                if (store.getSettings().presetLocked) {
+                    KokerStatus.show(act, R.string.status_preset_locked);
+                    return;
+                }
                 if (engine.autoTrimPreamp()) {
                     EqService.startOrRefresh(act);
                     host.onAutoTrimApplied();
