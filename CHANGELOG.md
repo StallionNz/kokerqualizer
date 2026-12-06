@@ -4,6 +4,7 @@ All notable changes to **Kokerqualizer** are documented in this file.
 
 ## [Unreleased]
 ### Installable build
+- **2.0.11 (versionCode 42)** reads the installed version from the package manager in the navigation drawer instead of showing a stale hard-coded "v2.0.3" label.
 - **2.0.10 (versionCode 41)** rejects a microphone measurement when its pink-noise output write fails or stops early, instead of analyzing ambient audio and presenting a misleading correction curve.
 - **2.0.9 (versionCode 40)** adds read-only Audio Health Check rows for Android's `PLAY_AUDIO` app-op and `STREAM_MUSIC` volume, so it can report system-level audio blocking or zero media volume without changing settings.
 - **2.0.8 (versionCode 39)** starts the measurement assistant's `AudioTrack` before writing pink-noise samples; previously it could record while only queueing inaudible data.
