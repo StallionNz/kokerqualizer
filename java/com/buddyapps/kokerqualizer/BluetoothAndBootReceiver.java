@@ -102,6 +102,7 @@ public class BluetoothAndBootReceiver extends BroadcastReceiver {
                     EqEngine.get(context).setAbFlatCompare(false);
                     EqEngine.get(context).applyCurrent();
                     KokerWidgetProvider.updateAll(context);
+                    KokerMiniWidgetProvider.updateAll(context);
                     EqTileService.requestRefresh(context);
                 }
             }

@@ -12,7 +12,6 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.SeekBar;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -67,10 +66,9 @@ class AudioToolsPanels {
         routeReadout.setGravity(Gravity.CENTER);
         routeReadout.setPadding(0, UiStyle.dp(ctx, 4), 0, UiStyle.dp(ctx, 4));
         mainCard.addView(routeReadout);
-        ste.setRouteCallback(route -> routeReadout.post(
-                () -> routeReadout.setText("Actual output: " + route)));
+        ste.setRouteCallback(route -> routeReadout.setText("Actual output: " + route));
 
-        ste.setFreqCallback(hz -> freqReadout.post(() -> {
+        ste.setFreqCallback(hz -> {
             if (ste.getMode() == SoundTestEngine.MODE_PINK_NOISE) {
                 freqReadout.setText(ste.isPlaying() ? "Pink Noise  •  PLAYING" : "Pink Noise  •  Stopped");
                 return;
@@ -79,7 +77,7 @@ class AudioToolsPanels {
                     ? String.format(Locale.US, "%.2f kHz", hz / 1000f)
                     : String.format(Locale.US, "%.0f Hz", hz);
             freqReadout.setText(ste.isPlaying() ? (fmt + "  •  PLAYING") : (fmt + "  •  Stopped"));
-        }));
+        });
 
         LinearLayout modeRow = new LinearLayout(ctx);
         modeRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -213,21 +211,35 @@ class AudioToolsPanels {
 
         TextView playBtn = new TextView(ctx);
         DrawerPanels.stylePlayBtn(ctx, playBtn, ste.isPlaying(), accent);
-        ste.setErrorCallback(message -> playBtn.post(() -> {
+        Runnable syncStoppedUi = () -> {
+            DrawerPanels.stylePlayBtn(ctx, playBtn, false, accent);
+            if (ste.getMode() == SoundTestEngine.MODE_PINK_NOISE) {
+                freqReadout.setText("Pink Noise  •  Stopped");
+            } else {
+                float hz = ste.getTargetFreqHz();
+                String fmt = hz >= 1000f
+                        ? String.format(Locale.US, "%.2f kHz", hz / 1000f)
+                        : String.format(Locale.US, "%.0f Hz", hz);
+                freqReadout.setText(fmt + "  •  Stopped");
+            }
+        };
+        ste.setStopCallback(syncStoppedUi::run);
+        ste.setErrorCallback(message -> {
             freqReadout.setText("Audio output failed");
             DrawerPanels.stylePlayBtn(ctx, playBtn, false, accent);
-            Toast.makeText(ctx, message, Toast.LENGTH_LONG).show();
-        }));
+            KokerStatus.showLong(ctx, message);
+        });
         playBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, ctx);
             if (ste.isPlaying()) {
                 ste.stop();
-                DrawerPanels.stylePlayBtn(ctx, playBtn, false, accent);
+                syncStoppedUi.run();
             } else {
                 YouTubePlayerView.RemoteBridge yt = YouTubePlayerView.getActiveRemoteBridge();
                 if (yt != null && yt.isPlaying()) yt.togglePlayPause();
-                ste.start();
-                DrawerPanels.stylePlayBtn(ctx, playBtn, true, accent);
+                if (ste.start()) {
+                    DrawerPanels.stylePlayBtn(ctx, playBtn, true, accent);
+                }
             }
         });
         LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(
@@ -702,6 +714,15 @@ class AudioToolsPanels {
         boolean playingThis = ste.isPlaying();
         DrawerPanels.stylePlayBtn(ctx, toneBtn, playingThis, accent);
         toneBtn.setText(playingThis ? ("■  STOP " + (int) hz + " Hz TONE") : ("▶  PLAY " + (int) hz + " Hz TONE"));
+        ste.setStopCallback(() -> {
+            DrawerPanels.stylePlayBtn(ctx, toneBtn, false, accent);
+            toneBtn.setText("▶  PLAY " + (int) hz + " Hz TONE");
+        });
+        ste.setErrorCallback(message -> {
+            DrawerPanels.stylePlayBtn(ctx, toneBtn, false, accent);
+            toneBtn.setText("▶  PLAY " + (int) hz + " Hz TONE");
+            KokerStatus.showLong(ctx, message);
+        });
         toneBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, ctx);
             if (ste.isPlaying()) {
@@ -714,9 +735,10 @@ class AudioToolsPanels {
                 ste.setMode(SoundTestEngine.MODE_SINE);
                 ste.setChannelMode(SoundTestEngine.CH_BOTH);
                 ste.setTargetFreqHz(hz);
-                ste.start();
-                DrawerPanels.stylePlayBtn(ctx, toneBtn, true, accent);
-                toneBtn.setText("■  STOP " + (int) hz + " Hz TONE");
+                if (ste.start()) {
+                    DrawerPanels.stylePlayBtn(ctx, toneBtn, true, accent);
+                    toneBtn.setText("■  STOP " + (int) hz + " Hz TONE");
+                }
             }
         });
         LinearLayout.LayoutParams tbLp = new LinearLayout.LayoutParams(

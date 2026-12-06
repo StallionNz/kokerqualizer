@@ -207,6 +207,7 @@
     <string name="status_notification_access">Open Settings → Notification access → Kokerqualizer</string>
     <string name="status_sound_settings">Open Settings → Sounds and vibration</string>
     <string name="status_allow_overlay">Allow \'Appear on top\' for Kokerqualizer</string>
+    <string name="status_play_audio_blocked">Android muted Kokerqualizer audio (PLAY_AUDIO blocked) — open Audio Health Check for details</string>
 
     <!-- Panel body copy: status, empty states and instructions -->
     <string name="routing_active_output">Active Output:  %1$s</string>

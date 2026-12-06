@@ -8,15 +8,15 @@ import android.content.Context;
 import android.content.Intent;
 import android.widget.RemoteViews;
 
-import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class KokerWidgetProvider extends AppWidgetProvider {
     public static final String ACTION_TOGGLE = "com.buddyapps.kokerqualizer.WIDGET_TOGGLE";
     public static final String ACTION_PREV = "com.buddyapps.kokerqualizer.WIDGET_PREV";
     public static final String ACTION_NEXT = "com.buddyapps.kokerqualizer.WIDGET_NEXT";
 
-    /** Last state actually pushed, per widget instance (audit P5-1). */
-    private static final HashMap<Integer, String> LAST_STATE = new HashMap<>();
+    /** Last state actually pushed, per widget instance (audit P5-1); ConcurrentHashMap for cross-thread updateAll. */
+    private static final ConcurrentHashMap<Integer, String> LAST_STATE = new ConcurrentHashMap<>();
 
     public static void updateAll(Context ctx) {
         try {
@@ -81,8 +81,8 @@ public class KokerWidgetProvider extends AppWidgetProvider {
 
         // Only re-inflate and push the remote view when something it shows changed.
         String signature = on + "|" + presetName + "|" + accent;
-        if (!force && signature.equals(LAST_STATE.get(widgetId))) return;
-        LAST_STATE.put(widgetId, signature);
+        String prev = LAST_STATE.put(widgetId, signature);
+        if (!force && signature.equals(prev)) return;
 
         RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_koker);
         rv.setTextViewText(R.id.widget_preset, presetName);

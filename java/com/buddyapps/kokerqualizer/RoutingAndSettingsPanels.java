@@ -435,6 +435,10 @@ class RoutingAndSettingsPanels {
         return wrap;
     }
 
+    static boolean isPlayAudioBlocked(Context ctx) {
+        return readPlayAudioOpStatus(ctx).blocked;
+    }
+
     /** Reads Android's audio-output app-op without changing it or opening system settings. */
     private static PlayAudioOpStatus readPlayAudioOpStatus(Context ctx) {
         if (Build.VERSION.SDK_INT < 28) {

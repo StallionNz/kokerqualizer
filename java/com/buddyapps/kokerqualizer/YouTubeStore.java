@@ -7,7 +7,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Random;
 import java.util.UUID;
 
 public class YouTubeStore {
@@ -66,7 +68,7 @@ public class YouTubeStore {
         public String playlistId;
         public String sourceUrl;
         public long lastSyncedMs;
-        public List<Track> tracks = new ArrayList<>();
+        public volatile List<Track> tracks = Collections.emptyList();
 
         public JSONObject toJson() {
             JSONObject o = new JSONObject();
@@ -92,14 +94,41 @@ public class YouTubeStore {
             p.sourceUrl = optStr(o, "sourceUrl", "");
             p.lastSyncedMs = o.optLong("lastSyncedMs", 0L);
             JSONArray arr = o.optJSONArray("tracks");
-            if (arr != null) {
+            if (arr != null && arr.length() > 0) {
+                List<Track> loaded = new ArrayList<>(arr.length());
                 for (int i = 0; i < arr.length(); i++) {
                     JSONObject to = arr.optJSONObject(i);
-                    if (to != null) p.tracks.add(Track.fromJson(to));
+                    if (to != null) loaded.add(Track.fromJson(to));
                 }
+                p.tracks = Collections.unmodifiableList(loaded);
             }
             return p;
         }
+    }
+
+    public static final class ResolvedTrack {
+        public final Track track;
+        public final String playlistId;
+        public final boolean direct;
+        public final float playbackSpeed;
+
+        public ResolvedTrack(Track track, String playlistId, boolean direct, float playbackSpeed) {
+            this.track = track;
+            this.playlistId = playlistId;
+            this.direct = direct;
+            this.playbackSpeed = playbackSpeed;
+        }
+    }
+
+    /** Pure index stepper (clamps stale currentIndex before modulo/shuffle) for thread-safe advance. */
+    public static int computeSteppedIndex(int currentIndex, int trackCount, int delta, boolean shuffle, Random rng) {
+        if (trackCount <= 1) return 0;
+        int cur = Math.max(0, Math.min(trackCount - 1, currentIndex));
+        if (shuffle && rng != null) {
+            int pick = rng.nextInt(trackCount);
+            return pick == cur ? (pick + 1) % trackCount : pick;
+        }
+        return ((cur + delta) % trackCount + trackCount) % trackCount;
     }
 
     public static class YtState {
@@ -329,7 +358,9 @@ public class YouTubeStore {
                 && ("YouTube Playlist".equals(p.name) || p.name.isEmpty())) {
             p.name = fetchedTitle.trim();
         }
-        p.tracks = new ArrayList<>(newTracks);
+        p.tracks = newTracks == null || newTracks.isEmpty()
+                ? Collections.emptyList()
+                : Collections.unmodifiableList(new ArrayList<>(newTracks));
         p.lastSyncedMs = System.currentTimeMillis();
         if (id.equals(state.activePlaylistId) && state.currentIndex >= p.tracks.size()) {
             state.currentIndex = 0;
@@ -359,5 +390,50 @@ public class YouTubeStore {
             state.currentIndex = 0;
         }
         return p.tracks.get(state.currentIndex);
+    }
+
+    /**
+     * Atomically resolves the next/previous track under YouTubeStore's lock so WebView bridge
+     * auto-advance and UI playlist sync/edits cannot race on tracks.size() or currentIndex.
+     */
+    public synchronized ResolvedTrack advanceTrack(
+            int delta, boolean honorRepeatOne, boolean checkQueue, Track activeDirect, Random rng) {
+        if (honorRepeatOne && state.repeatOne) {
+            Track cur = activeDirect != null ? activeDirect : getCurrentTrack();
+            if (cur == null || cur.videoId == null || cur.videoId.isEmpty()) return null;
+            SavedPlaylist pl = getActivePlaylist();
+            return new ResolvedTrack(cur, pl != null ? pl.playlistId : null,
+                    activeDirect != null, state.playbackSpeed);
+        }
+        if (checkQueue && delta > 0 && !playNextQueue.isEmpty()) {
+            Track queued = playNextQueue.remove(0);
+            if (queued != null && queued.videoId != null && !queued.videoId.isEmpty()) {
+                recordHistory(queued);
+                SavedPlaylist pl = getActivePlaylist();
+                return new ResolvedTrack(queued, pl != null ? pl.playlistId : null,
+                        true, state.playbackSpeed);
+            }
+            save();
+        }
+        SavedPlaylist pl = getActivePlaylist();
+        if (pl == null || pl.tracks.isEmpty()) return null;
+        int nextIdx = computeSteppedIndex(state.currentIndex, pl.tracks.size(), delta, state.shuffle, rng);
+        state.currentIndex = nextIdx;
+        state.lastWebUrl = null;
+        Track t = pl.tracks.get(nextIdx);
+        recordHistory(t);
+        return new ResolvedTrack(t, pl.playlistId, false, state.playbackSpeed);
+    }
+
+    /** Atomically clamps, selects, records history, and persists a playlist track index. */
+    public synchronized ResolvedTrack selectTrackAt(int index) {
+        SavedPlaylist pl = getActivePlaylist();
+        if (pl == null || pl.tracks.isEmpty()) return null;
+        int clamped = Math.max(0, Math.min(pl.tracks.size() - 1, index));
+        state.currentIndex = clamped;
+        state.lastWebUrl = null;
+        Track t = pl.tracks.get(clamped);
+        recordHistory(t);
+        return new ResolvedTrack(t, pl.playlistId, false, state.playbackSpeed);
     }
 }

@@ -8,7 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.widget.RemoteViews;
 
-import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 1x1 Compact Neon Green Orb Home Widget (#40):
@@ -17,8 +17,8 @@ import java.util.HashMap;
 public class KokerMiniWidgetProvider extends AppWidgetProvider {
     public static final String ACTION_MINI_TOGGLE = "com.buddyapps.kokerqualizer.MINI_WIDGET_TOGGLE";
 
-    /** Last state actually pushed, per widget instance (audit P5-1). */
-    private static final HashMap<Integer, String> LAST_STATE = new HashMap<>();
+    /** Last state actually pushed, per widget instance (audit P5-1); ConcurrentHashMap for cross-thread updateAll. */
+    private static final ConcurrentHashMap<Integer, String> LAST_STATE = new ConcurrentHashMap<>();
 
     public static void updateAll(Context ctx) {
         try {
@@ -62,8 +62,8 @@ public class KokerMiniWidgetProvider extends AppWidgetProvider {
         int accent = on ? EqStore.DEFAULT_ACCENT : 0xFF1F8F0C;
 
         String signature = on + "|" + letter + "|" + accent;
-        if (!force && signature.equals(LAST_STATE.get(widgetId))) return;
-        LAST_STATE.put(widgetId, signature);
+        String prev = LAST_STATE.put(widgetId, signature);
+        if (!force && signature.equals(prev)) return;
 
         RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_koker_mini);
         rv.setTextViewText(R.id.mini_letter, letter);

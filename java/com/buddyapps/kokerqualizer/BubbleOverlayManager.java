@@ -39,7 +39,7 @@ public class BubbleOverlayManager {
 
     private WindowManager.LayoutParams popupParams;
 
-    private boolean shown = false;
+    private volatile boolean shown = false;
     private boolean expanded = false;
     private long lastCollapseMs = 0;
     private long lastOrbTapMs = 0;
@@ -201,15 +201,16 @@ public class BubbleOverlayManager {
 
     public void hide() {
         runOnMain(() -> {
+            boolean wasShown = shown;
+            shown = false;
             if (orbSnapAnim != null) { orbSnapAnim.cancel(); orbSnapAnim = null; }
             handler.removeCallbacksAndMessages(null);
             collapsePopup();
             hideDismissZone();
-            if (shown && orbView != null && wm != null) {
+            if (wasShown && orbView != null && wm != null) {
                 try { wm.removeView(orbView); } catch (Throwable ignored) {}
             }
             orbView = null;
-            shown = false;
         });
     }
 
@@ -255,7 +256,7 @@ public class BubbleOverlayManager {
         final int slop = UiStyle.dp(ctx, 8);
 
         v.setOnTouchListener((view, e) -> {
-            if (orbParams == null || wm == null) return false;
+            if (!shown || orbView == null || orbParams == null || wm == null) return false;
             DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
             int orbSize = currentOrbPx > 0 ? currentOrbPx : UiStyle.dp(ctx, 74);
             int action = e.getActionMasked();

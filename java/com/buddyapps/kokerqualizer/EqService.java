@@ -113,6 +113,7 @@ public class EqService extends Service {
             Log.w(TAG, "startForegroundService blocked: " + t.getMessage());
             EqEngine.get(ctx).applyCurrent();
             KokerWidgetProvider.updateAll(ctx);
+            KokerMiniWidgetProvider.updateAll(ctx);
             EqTileService.requestRefresh(ctx);
         }
     }
@@ -174,6 +175,7 @@ public class EqService extends Service {
         }
 
         KokerWidgetProvider.updateAll(ctx);
+        KokerMiniWidgetProvider.updateAll(ctx);
         EqTileService.requestRefresh(ctx);
         Intent b = new Intent(ACTION_STATE_BROADCAST);
         b.setPackage(ctx.getPackageName());

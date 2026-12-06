@@ -488,79 +488,39 @@ class MainYouTubeController {
         if (SleepTimerManager.get(activity).onTrackFinished()) return "";
         lastAutoAdvanceMs = now;
 
-        if (ytStore.getState().repeatOne) {
-            YouTubeStore.Track cur = activeDirectTrack != null ? activeDirectTrack : ytStore.getCurrentTrack();
-            if (cur == null || cur.videoId == null || cur.videoId.isEmpty()) return "";
-            activity.runOnUiThread(() -> {
-                if (host.isHostDestroyed()) return;
-                refreshCard();
-                scrollPlayerIntoView();
-            });
-            return cur.videoId;
+        YouTubeStore.ResolvedTrack resolved = ytStore.advanceTrack(
+                1, true, true, activeDirectTrack, ytRandom);
+        if (resolved == null || resolved.track == null
+                || resolved.track.videoId == null || resolved.track.videoId.isEmpty()) {
+            return "";
         }
-
-        YouTubeStore.Track queued = ytStore.pollPlayNextQueue();
-        if (queued != null && queued.videoId != null && !queued.videoId.isEmpty()) {
-            activeDirectTrack = queued;
-            ytStore.recordHistory(queued);
-            activity.runOnUiThread(() -> {
-                if (host.isHostDestroyed()) return;
-                refreshCard();
-                scrollPlayerIntoView();
-            });
-            return queued.videoId;
-        }
-
-        YouTubeStore.SavedPlaylist pl = ytStore.getActivePlaylist();
-        if (pl == null || pl.tracks.isEmpty()) return "";
-        int n = pl.tracks.size();
-        YouTubeStore.YtState ys = ytStore.getState();
-        int nextIdx;
-        if (ys.shuffle && n > 1) {
-            nextIdx = ytRandom.nextInt(n);
-            if (nextIdx == ys.currentIndex) nextIdx = (nextIdx + 1) % n;
-        } else {
-            nextIdx = (ys.currentIndex + 1) % n;
-        }
-        activeDirectTrack = null;
-        ys.currentIndex = nextIdx;
-        ys.lastWebUrl = null;
-        ytStore.save();
-        YouTubeStore.Track t = pl.tracks.get(nextIdx);
-        ytStore.recordHistory(t);
+        activeDirectTrack = resolved.direct ? resolved.track : null;
+        final float speed = resolved.playbackSpeed;
+        final boolean refreshSub = !resolved.direct;
         activity.runOnUiThread(() -> {
             if (host.isHostDestroyed()) return;
-            if (ytPlayerView != null) ytPlayerView.setPlaybackSpeed(ytStore.getState().playbackSpeed);
+            if (ytPlayerView != null) ytPlayerView.setPlaybackSpeed(speed);
             refreshCard();
-            host.onRefreshYouTubeSubPanelIfOpen();
+            if (refreshSub) host.onRefreshYouTubeSubPanelIfOpen();
             scrollPlayerIntoView();
         });
-        return t.videoId;
+        return resolved.track.videoId;
     }
 
     synchronized void stepTrack(int delta) {
-        if (delta > 0) {
-            YouTubeStore.Track queued = ytStore.pollPlayNextQueue();
-            if (queued != null) {
-                onPlayDirectTrack(queued);
-                return;
-            }
-        }
-        YouTubeStore.SavedPlaylist pl = ytStore.getActivePlaylist();
-        if (pl == null || pl.tracks.isEmpty()) {
+        YouTubeStore.ResolvedTrack resolved = ytStore.advanceTrack(
+                delta, false, delta > 0, activeDirectTrack, ytRandom);
+        if (resolved == null || resolved.track == null
+                || resolved.track.videoId == null || resolved.track.videoId.isEmpty()) {
             KokerStatus.show(activity, R.string.status_sync_first);
             return;
         }
-        int n = pl.tracks.size();
-        YouTubeStore.YtState ys = ytStore.getState();
-        int nextIdx;
-        if (ys.shuffle && n > 1) {
-            nextIdx = ytRandom.nextInt(n);
-            if (nextIdx == ys.currentIndex) nextIdx = (nextIdx + 1) % n;
-        } else {
-            nextIdx = (ys.currentIndex + delta + n) % n;
-        }
-        onPlayTrack(nextIdx);
+        activeDirectTrack = resolved.direct ? resolved.track : null;
+        ytPlayerView.setPlaybackSpeed(resolved.playbackSpeed);
+        ytPlayerView.loadTrack(resolved.track.videoId, resolved.playlistId, true);
+        refreshCard();
+        if (!resolved.direct) host.onRefreshYouTubeSubPanelIfOpen();
+        scrollPlayerIntoView();
     }
 
     void syncActiveYouTubePlaylist(boolean showToast) {
@@ -607,24 +567,18 @@ class MainYouTubeController {
         });
     }
 
-    void onPlayTrack(int index) {
-        YouTubeStore.SavedPlaylist pl = ytStore.getActivePlaylist();
-        if (pl == null || pl.tracks.isEmpty()) return;
+    synchronized void onPlayTrack(int index) {
+        YouTubeStore.ResolvedTrack resolved = ytStore.selectTrackAt(index);
+        if (resolved == null || resolved.track == null) return;
         activeDirectTrack = null;
-        int clamped = Math.max(0, Math.min(pl.tracks.size() - 1, index));
-        ytStore.getState().currentIndex = clamped;
-        ytStore.getState().lastWebUrl = null;
-        ytStore.save();
-        YouTubeStore.Track t = pl.tracks.get(clamped);
-        ytStore.recordHistory(t);
-        ytPlayerView.setPlaybackSpeed(ytStore.getState().playbackSpeed);
-        ytPlayerView.loadTrack(t.videoId, pl.playlistId, true);
+        ytPlayerView.setPlaybackSpeed(resolved.playbackSpeed);
+        ytPlayerView.loadTrack(resolved.track.videoId, resolved.playlistId, true);
         refreshCard();
         host.onRefreshYouTubeSubPanelIfOpen();
         scrollPlayerIntoView();
     }
 
-    void onPlayDirectTrack(YouTubeStore.Track track) {
+    synchronized void onPlayDirectTrack(YouTubeStore.Track track) {
         if (track == null || track.videoId == null || track.videoId.isEmpty()) return;
         activeDirectTrack = track;
         ytStore.recordHistory(track);
@@ -636,7 +590,7 @@ class MainYouTubeController {
         scrollPlayerIntoView();
     }
 
-    void onPlaylistChanged() {
+    synchronized void onPlaylistChanged() {
         activeDirectTrack = null;
         ytStore.getState().lastWebUrl = null;
         ytStore.save();
