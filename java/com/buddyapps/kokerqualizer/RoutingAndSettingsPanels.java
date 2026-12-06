@@ -2,14 +2,17 @@ package com.buddyapps.kokerqualizer;
 
 import android.Manifest;
 import android.app.AlertDialog;
+import android.app.AppOpsManager;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Process;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.view.Gravity;
@@ -308,6 +311,8 @@ class RoutingAndSettingsPanels {
         boolean notifOk = Build.VERSION.SDK_INT < 33 || ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
         PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
         boolean batOk = pm != null && pm.isIgnoringBatteryOptimizations(ctx.getPackageName());
+        PlayAudioOpStatus playAudioStatus = readPlayAudioOpStatus(ctx);
+        MusicVolumeStatus musicVolumeStatus = readMusicVolumeStatus(ctx);
 
         int bm = EqStore.get(ctx).getSettings().bandMode;
         String bandLabel = bm == EqStore.BANDS_15 ? "15-Band Pro" : (bm == EqStore.BANDS_10 ? "10-Band" : "5-Band");
@@ -334,6 +339,18 @@ class RoutingAndSettingsPanels {
                     KokerLog.reset();
                     host.onStateMutated();
                 });
+
+        addHealthRow(ctx, wrap,
+                "Android Audio Output (PLAY_AUDIO)",
+                playAudioStatus.description,
+                !playAudioStatus.blocked && playAudioStatus.known,
+                "Read-only status", accent, null);
+
+        addHealthRow(ctx, wrap,
+                "Phone Media Volume (STREAM_MUSIC)",
+                musicVolumeStatus.description,
+                musicVolumeStatus.known && !musicVolumeStatus.silent,
+                "Read-only status", accent, null);
 
         addHealthRow(ctx, wrap,
                 "Floating Bubble Overlay (Appear on Top)",
@@ -406,6 +423,97 @@ class RoutingAndSettingsPanels {
         return wrap;
     }
 
+    /** Reads Android's audio-output app-op without changing it or opening system settings. */
+    private static PlayAudioOpStatus readPlayAudioOpStatus(Context ctx) {
+        if (Build.VERSION.SDK_INT < 28) {
+            return new PlayAudioOpStatus(false, false,
+                    "Unavailable before Android 9 (API 28); Koker cannot check this app-op on this version.");
+        }
+        try {
+            AppOpsManager appOps = (AppOpsManager) ctx.getSystemService(Context.APP_OPS_SERVICE);
+            if (appOps == null) {
+                return new PlayAudioOpStatus(false, false,
+                        "Status unavailable: Android did not provide AppOpsManager.");
+            }
+            int mode = appOps.checkOpNoThrow(
+                    "android:play_audio", Process.myUid(), ctx.getPackageName());
+            switch (mode) {
+                case AppOpsManager.MODE_IGNORED:
+                    return new PlayAudioOpStatus(true, true,
+                            "BLOCKED — Android is ignoring Koker's audio output (android:play_audio=ignore). Audio writes may succeed without audible sound. Koker only reports this status; it does not change system settings.");
+                case AppOpsManager.MODE_ERRORED:
+                    return new PlayAudioOpStatus(true, true,
+                            "BLOCKED — Android denies Koker's audio output (android:play_audio). Koker only reports this status; it does not change system settings.");
+                case AppOpsManager.MODE_FOREGROUND:
+                    return new PlayAudioOpStatus(false, true,
+                            "Foreground-only — Android may block Koker's audio when the app is in the background. Koker does not change system settings.");
+                case AppOpsManager.MODE_ALLOWED:
+                    return new PlayAudioOpStatus(false, true,
+                            "Allowed by Android (android:play_audio). If sound is still silent, check the playback route or another audio policy.");
+                case AppOpsManager.MODE_DEFAULT:
+                    return new PlayAudioOpStatus(false, true,
+                            "No explicit block reported; Android is applying its default audio-output policy.");
+                default:
+                    return new PlayAudioOpStatus(false, false,
+                            "Status unavailable: Android returned an unrecognized PLAY_AUDIO mode (" + mode + ").");
+            }
+        } catch (Throwable t) {
+            return new PlayAudioOpStatus(false, false,
+                    "Status unavailable: Koker could not read Android's PLAY_AUDIO app-op.");
+        }
+    }
+
+    /** Reads STREAM_MUSIC volume only; it does not adjust the phone's media volume. */
+    private static MusicVolumeStatus readMusicVolumeStatus(Context ctx) {
+        try {
+            AudioManager audio = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+            if (audio == null) {
+                return new MusicVolumeStatus(false, false,
+                        "Status unavailable: Android did not provide AudioManager.");
+            }
+            int max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+            int current = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+            if (max <= 0) {
+                return new MusicVolumeStatus(false, false,
+                        "Status unavailable: Android returned an invalid media-volume range.");
+            }
+            int percent = Math.round(current * 100f / max);
+            if (current == 0) {
+                return new MusicVolumeStatus(true, true,
+                        "Current phone media volume: 0/" + max + " (0%). Android's STREAM_MUSIC volume is zero, so media output is silent. Koker only reports this; it does not change the volume.");
+            }
+            return new MusicVolumeStatus(false, true,
+                    "Current phone media volume: " + current + "/" + max + " (" + percent + "%). Zero STREAM_MUSIC volume would make media output silent. Koker does not change the volume.");
+        } catch (Throwable t) {
+            return new MusicVolumeStatus(false, false,
+                    "Status unavailable: Koker could not read the phone's STREAM_MUSIC volume.");
+        }
+    }
+
+    private static final class PlayAudioOpStatus {
+        final boolean blocked;
+        final boolean known;
+        final String description;
+
+        PlayAudioOpStatus(boolean blocked, boolean known, String description) {
+            this.blocked = blocked;
+            this.known = known;
+            this.description = description;
+        }
+    }
+
+    private static final class MusicVolumeStatus {
+        final boolean silent;
+        final boolean known;
+        final String description;
+
+        MusicVolumeStatus(boolean silent, boolean known, String description) {
+            this.silent = silent;
+            this.known = known;
+            this.description = description;
+        }
+    }
+
     private static void addHealthRow(Context ctx, LinearLayout parent, String title, String desc,
                                      boolean ok, String fixLabel, int accent, View.OnClickListener fixAction) {
         int col = ok ? 0xFF00E676 : 0xFFFFB300;
@@ -438,10 +546,11 @@ class RoutingAndSettingsPanels {
         dTv.setText(desc);
         dTv.setTextColor(UiStyle.TEXT_SECONDARY);
         dTv.setTextSize(12.5f);
-        dTv.setPadding(0, UiStyle.dp(ctx, 6), 0, ok ? 0 : UiStyle.dp(ctx, 10));
+        dTv.setPadding(0, UiStyle.dp(ctx, 6), 0,
+                (!ok && fixAction != null) ? UiStyle.dp(ctx, 10) : 0);
         card.addView(dTv);
 
-        if (!ok) {
+        if (!ok && fixAction != null) {
             TextView btn = UiStyle.makePill(ctx, fixLabel, true, accent);
             btn.setOnClickListener(v -> {
                 UiStyle.hapticTick(v, ctx);

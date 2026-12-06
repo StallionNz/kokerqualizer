@@ -1,8 +1,12 @@
 package com.buddyapps.kokerqualizer;
 
 import android.media.AudioAttributes;
+import android.media.AudioDeviceInfo;
+import android.media.AudioFocusRequest;
 import android.media.AudioFormat;
+import android.media.AudioManager;
 import android.media.AudioTrack;
+import android.content.Context;
 
 import java.util.Random;
 
@@ -20,14 +24,36 @@ public class SoundTestEngine {
         void onCurrentFreq(float hz);
     }
 
+    public interface ErrorCallback {
+        void onError(String message);
+    }
+
+    public interface RouteCallback {
+        void onRoute(String route);
+    }
+
     private static final int SAMPLE_RATE = 44100;
+    private final AudioManager audioManager;
+    private final AudioAttributes audioAttributes;
     private volatile boolean playing = false;
     private volatile int mode = MODE_SINE;
     private volatile float targetFreqHz = 50f;
     private volatile int channelMode = CH_BOTH;
     private volatile float volume = 0.55f;
     private volatile FreqCallback freqCallback;
+    private volatile ErrorCallback errorCallback;
+    private volatile RouteCallback routeCallback;
+    private volatile String lastError;
     private Thread thread;
+
+    public SoundTestEngine(Context context) {
+        audioManager = (AudioManager) context.getApplicationContext()
+                .getSystemService(Context.AUDIO_SERVICE);
+        audioAttributes = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build();
+    }
 
     public void setMode(int mode) { this.mode = mode; }
     public int getMode() { return mode; }
@@ -38,10 +64,14 @@ public class SoundTestEngine {
     public void setVolume(float vol) { this.volume = Math.max(0.05f, Math.min(0.95f, vol)); }
     public float getVolume() { return volume; }
     public void setFreqCallback(FreqCallback cb) { this.freqCallback = cb; }
+    public void setErrorCallback(ErrorCallback cb) { this.errorCallback = cb; }
+    public void setRouteCallback(RouteCallback cb) { this.routeCallback = cb; }
+    public String getLastError() { return lastError; }
     public boolean isPlaying() { return playing; }
 
     public synchronized void start() {
         if (playing || (thread != null && thread.isAlive())) return;
+        lastError = null;
         playing = true;
         thread = new Thread(this::runLoop, "KokerSoundTest");
         thread.start();
@@ -60,12 +90,19 @@ public class SoundTestEngine {
                 AudioFormat.ENCODING_PCM_16BIT);
         int bufBytes = Math.max(minBuf, 4096);
         AudioTrack track = null;
+        AudioFocusRequest focusRequest = null;
         try {
+            if (audioManager == null) throw new IllegalStateException("Audio service unavailable");
+            focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                    .setAudioAttributes(audioAttributes)
+                    .setAcceptsDelayedFocusGain(false)
+                    .build();
+            int focusResult = audioManager.requestAudioFocus(focusRequest);
+            if (focusResult != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                throw new IllegalStateException("Audio focus request denied (result=" + focusResult + ")");
+            }
             track = new AudioTrack.Builder()
-                    .setAudioAttributes(new AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build())
+                    .setAudioAttributes(audioAttributes)
                     .setAudioFormat(new AudioFormat.Builder()
                             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                             .setSampleRate(SAMPLE_RATE)
@@ -74,6 +111,10 @@ public class SoundTestEngine {
                     .setBufferSizeInBytes(bufBytes)
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build();
+
+            if (track.getState() != AudioTrack.STATE_INITIALIZED) {
+                throw new IllegalStateException("AudioTrack was not initialized (state=" + track.getState() + ")");
+            }
 
             int framesPerChunk = 1024;
             short[] pcm = new short[framesPerChunk * 2];
@@ -87,6 +128,7 @@ public class SoundTestEngine {
 
             track.play();
             long lastReportMs = 0;
+            String lastReportedRoute = null;
 
             while (playing) {
                 int m = mode;
@@ -130,9 +172,25 @@ public class SoundTestEngine {
                     pcm[i * 2 + 1] = (ch == CH_LEFT) ? 0 : val;
                 }
 
-                track.write(pcm, 0, pcm.length);
+                int written = track.write(pcm, 0, pcm.length);
+                if (written < 0) {
+                    throw new IllegalStateException("AudioTrack.write failed (code=" + written + ")");
+                }
+                if (written == 0) {
+                    throw new IllegalStateException("AudioTrack.write returned no audio frames");
+                }
 
                 long now = System.currentTimeMillis();
+                if (now - lastReportMs > 90) {
+                    String route = describeRoutedDevice(track.getRoutedDevice());
+                    if (!route.equals(lastReportedRoute)) {
+                        lastReportedRoute = route;
+                        RouteCallback routeCb = routeCallback;
+                        if (routeCb != null) {
+                            try { routeCb.onRoute(route); } catch (Throwable ignored) {}
+                        }
+                    }
+                }
                 FreqCallback cb = freqCallback;
                 if (cb != null && now - lastReportMs > 90) {
                     lastReportMs = now;
@@ -147,16 +205,45 @@ public class SoundTestEngine {
                     try { track.write(pcm, 0, pcm.length); } catch (Throwable ignored) {}
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            String detail = t.getMessage();
+            lastError = "Audio output failed: " + (detail == null || detail.trim().isEmpty()
+                    ? t.getClass().getSimpleName() : detail);
+            ErrorCallback cb = errorCallback;
+            if (cb != null) {
+                try { cb.onError(lastError); } catch (Throwable ignored) {}
+            }
         } finally {
             if (track != null) {
                 try { track.stop(); } catch (Throwable ignored) {}
                 try { track.release(); } catch (Throwable ignored) {}
             }
+            if (audioManager != null && focusRequest != null) {
+                try { audioManager.abandonAudioFocusRequest(focusRequest); } catch (Throwable ignored) {}
+            }
             playing = false;
             synchronized (SoundTestEngine.this) {
                 if (Thread.currentThread() == thread) thread = null;
             }
+        }
+    }
+
+    private static String describeRoutedDevice(AudioDeviceInfo device) {
+        if (device == null) return "No routed device reported";
+        CharSequence name = device.getProductName();
+        String product = name == null ? "" : name.toString().trim();
+        switch (device.getType()) {
+            case AudioDeviceInfo.TYPE_BUILTIN_SPEAKER: return "Phone speaker";
+            case AudioDeviceInfo.TYPE_BUILTIN_EARPIECE: return "Phone earpiece";
+            case AudioDeviceInfo.TYPE_BLUETOOTH_A2DP:
+            case AudioDeviceInfo.TYPE_BLE_HEADSET:
+            case AudioDeviceInfo.TYPE_BLE_SPEAKER:
+                return product.isEmpty() ? "Bluetooth device" : "Bluetooth: " + product;
+            case AudioDeviceInfo.TYPE_WIRED_HEADPHONES:
+            case AudioDeviceInfo.TYPE_WIRED_HEADSET: return "Wired headphones";
+            case AudioDeviceInfo.TYPE_USB_HEADSET:
+            case AudioDeviceInfo.TYPE_USB_DEVICE: return "USB audio";
+            default: return product.isEmpty() ? "Audio device type " + device.getType() : product;
         }
     }
 }

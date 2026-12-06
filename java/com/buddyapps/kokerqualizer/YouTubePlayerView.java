@@ -3,6 +3,9 @@ package com.buddyapps.kokerqualizer;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Color;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.MotionEvent;
@@ -47,6 +50,9 @@ public class YouTubePlayerView extends FrameLayout {
 
     private final WebView webView;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final AudioManager audioManager;
+    private AudioFocusRequest playbackFocusRequest;
+    private boolean playbackFocusHeld;
     private volatile Listener listener;
     private volatile boolean playerReady = false;
     private volatile boolean isPlaying = false;
@@ -74,6 +80,8 @@ public class YouTubePlayerView extends FrameLayout {
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     public YouTubePlayerView(Context context) {
         super(context);
+        audioManager = (AudioManager) context.getApplicationContext()
+                .getSystemService(Context.AUDIO_SERVICE);
         setBackgroundColor(Color.BLACK);
 
         webView = new WebView(context) {
@@ -329,6 +337,7 @@ public class YouTubePlayerView extends FrameLayout {
         loadWebUrl(url);
     }
     public void stopAndReset() {
+        abandonPlaybackAudioFocus();
         isPlaying = false;
         usingWebFallback = false;
         iframeLoaded = false;
@@ -426,6 +435,10 @@ public class YouTubePlayerView extends FrameLayout {
         }
         String safeVid = sanitize(videoId);
         String safePl = playlistId != null ? sanitize(playlistId) : "";
+        if (autoplay && !requestPlaybackAudioFocus()) {
+            autoplay = false;
+            KokerStatus.showLong(getContext(), "Audio focus is unavailable; playback was paused.");
+        }
         currentVideoId = safeVid;
         currentPlaylistId = safePl.isEmpty() ? null : safePl;
         wantAutoplay = autoplay;
@@ -458,6 +471,10 @@ public class YouTubePlayerView extends FrameLayout {
     }
 
     public void play() {
+        if (!requestPlaybackAudioFocus()) {
+            KokerStatus.showLong(getContext(), "Audio focus is unavailable; playback could not start.");
+            return;
+        }
         if (fullWebMode || usingWebFallback) {
             webView.evaluateJavascript(
                     "(function(){var v=document.querySelector('video');if(v){v.muted=false;v.volume=1;v.play();}"
@@ -478,11 +495,50 @@ public class YouTubePlayerView extends FrameLayout {
             webView.evaluateJavascript("var v=document.querySelector('video'); if(v){v.pause();}", null);
             isPlaying = false;
             if (listener != null) listener.onPlaybackStateChanged(false);
+            abandonPlaybackAudioFocus();
             return;
         }
         if (playerReady) {
             webView.evaluateJavascript("if(window.kokerPause) kokerPause();", null);
         }
+        isPlaying = false;
+        if (listener != null) listener.onPlaybackStateChanged(false);
+        abandonPlaybackAudioFocus();
+    }
+
+    private boolean requestPlaybackAudioFocus() {
+        if (playbackFocusHeld) return true;
+        if (audioManager == null) return false;
+        if (playbackFocusRequest == null) {
+            AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build();
+            playbackFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(attrs)
+                    .setOnAudioFocusChangeListener(change -> {
+                        if (change == AudioManager.AUDIOFOCUS_LOSS
+                                || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                            mainHandler.post(() -> {
+                                if (isPlaying) pause();
+                            });
+                        }
+                    }, mainHandler)
+                    .build();
+        }
+        try {
+            playbackFocusHeld = audioManager.requestAudioFocus(playbackFocusRequest)
+                    == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+        } catch (Throwable ignored) {
+            playbackFocusHeld = false;
+        }
+        return playbackFocusHeld;
+    }
+
+    private void abandonPlaybackAudioFocus() {
+        if (!playbackFocusHeld || audioManager == null || playbackFocusRequest == null) return;
+        try { audioManager.abandonAudioFocusRequest(playbackFocusRequest); } catch (Throwable ignored) {}
+        playbackFocusHeld = false;
     }
 
     public void togglePlayPause() {
@@ -500,11 +556,16 @@ public class YouTubePlayerView extends FrameLayout {
     }
 
     public void destroyPlayer() {
+        abandonPlaybackAudioFocus();
         listener = null;
         mainHandler.removeCallbacksAndMessages(null);
         try {
             webView.stopLoading();
             loadWebUrl("about:blank");
+            // WebView.destroy() expects a detached view; destroying while it is still a child
+            // of the card can fail natively on some builds.
+            android.view.ViewGroup parent = (android.view.ViewGroup) webView.getParent();
+            if (parent != null) parent.removeView(webView);
             webView.destroy();
         } catch (Throwable ignored) {}
     }
@@ -709,6 +770,10 @@ public class YouTubePlayerView extends FrameLayout {
             if (!bridgeFromYouTubeDocument()) return;
             mainHandler.post(() -> {
                 if (webView == null || currentVideoId == null || currentVideoId.isEmpty()) return;
+                if (!requestPlaybackAudioFocus()) {
+                    KokerStatus.showLong(getContext(), "Audio focus is unavailable; playback could not start.");
+                    return;
+                }
                 if (!(fullWebMode || usingWebFallback || videoOnly)) {
                     loadTrack(currentVideoId, currentPlaylistId, true);
                     return;
@@ -729,13 +794,22 @@ public class YouTubePlayerView extends FrameLayout {
             if (!bridgeFromYouTubeDocument()) return;
             mainHandler.post(() -> {
                 if (state == 1) {
+                    if (!requestPlaybackAudioFocus()) {
+                        webView.evaluateJavascript("var v=document.querySelector('video');if(v)v.pause();if(window.kokerPause)kokerPause();", null);
+                        isPlaying = false;
+                        if (listener != null) listener.onPlaybackStateChanged(false);
+                        KokerStatus.showLong(getContext(), "Audio focus is unavailable; playback was paused.");
+                        return;
+                    }
                     isPlaying = true;
                     if (listener != null) listener.onPlaybackStateChanged(true);
                 } else if (state == 2) {
                     isPlaying = false;
+                    abandonPlaybackAudioFocus();
                     if (listener != null) listener.onPlaybackStateChanged(false);
                 } else if (state == 0) {
                     isPlaying = false;
+                    abandonPlaybackAudioFocus();
                     if (listener != null) {
                         listener.onPlaybackStateChanged(false);
                         listener.onTrackEnded();

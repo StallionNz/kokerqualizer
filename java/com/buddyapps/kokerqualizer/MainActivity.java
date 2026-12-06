@@ -111,7 +111,7 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
         store = EqStore.get(this);
         ytStore = YouTubeStore.get(this);
         engine = EqEngine.get(this);
-        soundTestEngine = new SoundTestEngine();
+        soundTestEngine = new SoundTestEngine(this);
         measurementSession = new MicMeasurementSession(this);
 
         initControllers();
