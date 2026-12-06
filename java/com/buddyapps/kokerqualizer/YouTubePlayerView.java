@@ -53,6 +53,7 @@ public class YouTubePlayerView extends FrameLayout {
     private final AudioManager audioManager;
     private AudioFocusRequest playbackFocusRequest;
     private boolean playbackFocusHeld;
+    private boolean pausedByFocusLoss;
     private volatile Listener listener;
     private volatile boolean playerReady = false;
     private volatile boolean isPlaying = false;
@@ -338,6 +339,7 @@ public class YouTubePlayerView extends FrameLayout {
     }
     public void stopAndReset() {
         abandonPlaybackAudioFocus();
+        pausedByFocusLoss = false;
         isPlaying = false;
         usingWebFallback = false;
         iframeLoaded = false;
@@ -471,6 +473,7 @@ public class YouTubePlayerView extends FrameLayout {
     }
 
     public void play() {
+        pausedByFocusLoss = false;
         if (!requestPlaybackAudioFocus()) {
             KokerStatus.showLong(getContext(), "Audio focus is unavailable; playback could not start.");
             return;
@@ -491,19 +494,20 @@ public class YouTubePlayerView extends FrameLayout {
     }
 
     public void pause() {
+        pausedByFocusLoss = false;
+        pauseInternal();
+        abandonPlaybackAudioFocus();
+    }
+
+    /** Pauses the actual player without giving up audio focus, so a transient loss can be resumed. */
+    private void pauseInternal() {
         if (fullWebMode || usingWebFallback) {
             webView.evaluateJavascript("var v=document.querySelector('video'); if(v){v.pause();}", null);
-            isPlaying = false;
-            if (listener != null) listener.onPlaybackStateChanged(false);
-            abandonPlaybackAudioFocus();
-            return;
-        }
-        if (playerReady) {
+        } else if (playerReady) {
             webView.evaluateJavascript("if(window.kokerPause) kokerPause();", null);
         }
         isPlaying = false;
         if (listener != null) listener.onPlaybackStateChanged(false);
-        abandonPlaybackAudioFocus();
     }
 
     private boolean requestPlaybackAudioFocus() {
@@ -517,10 +521,31 @@ public class YouTubePlayerView extends FrameLayout {
             playbackFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                     .setAudioAttributes(attrs)
                     .setOnAudioFocusChangeListener(change -> {
-                        if (change == AudioManager.AUDIOFOCUS_LOSS
-                                || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                        if (change == AudioManager.AUDIOFOCUS_LOSS) {
                             mainHandler.post(() -> {
-                                if (isPlaying) pause();
+                                // Unconditional: a prior transient loss may already have paused us;
+                                // a permanent loss must still abandon focus and clear the flag.
+                                pause();
+                            });
+                        } else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                            mainHandler.post(() -> {
+                                if (isPlaying) {
+                                    // Keep the focus request alive so we get AUDIOFOCUS_GAIN back.
+                                    pausedByFocusLoss = true;
+                                    pauseInternal();
+                                }
+                            });
+                        } else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                            mainHandler.post(() -> webView.evaluateJavascript(
+                                    "var v=document.querySelector('video');if(v)v.volume=0.2;", null));
+                        } else if (change == AudioManager.AUDIOFOCUS_GAIN) {
+                            mainHandler.post(() -> {
+                                webView.evaluateJavascript(
+                                        "var v=document.querySelector('video');if(v)v.volume=1;", null);
+                                if (pausedByFocusLoss) {
+                                    pausedByFocusLoss = false;
+                                    if (!isPlaying) play();
+                                }
                             });
                         }
                     }, mainHandler)
@@ -557,6 +582,7 @@ public class YouTubePlayerView extends FrameLayout {
 
     public void destroyPlayer() {
         abandonPlaybackAudioFocus();
+        pausedByFocusLoss = false;
         listener = null;
         mainHandler.removeCallbacksAndMessages(null);
         try {
@@ -805,7 +831,8 @@ public class YouTubePlayerView extends FrameLayout {
                     if (listener != null) listener.onPlaybackStateChanged(true);
                 } else if (state == 2) {
                     isPlaying = false;
-                    abandonPlaybackAudioFocus();
+                    // A transient-focus pause must keep the focus request so GAIN can resume us.
+                    if (!pausedByFocusLoss) abandonPlaybackAudioFocus();
                     if (listener != null) listener.onPlaybackStateChanged(false);
                 } else if (state == 0) {
                     isPlaying = false;

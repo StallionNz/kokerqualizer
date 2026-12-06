@@ -307,7 +307,10 @@ public final class MicMeasurementSession {
         final Listener l = listener;
         listener = null;
         if (l == null) return;
-        main.post(() -> l.onResult(result));
+        main.post(() -> {
+            // stop() cannot retract a runnable already queued; don't apply a result the user cancelled.
+            if (!cancelled) l.onResult(result);
+        });
     }
 
     private void fail(int code) {
@@ -315,6 +318,8 @@ public final class MicMeasurementSession {
         final Listener l = listener;
         listener = null;
         if (l == null) return;
-        main.post(() -> l.onError(code));
+        main.post(() -> {
+            if (!cancelled) l.onError(code);
+        });
     }
 }
