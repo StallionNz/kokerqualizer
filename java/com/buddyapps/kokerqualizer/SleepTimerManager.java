@@ -36,7 +36,7 @@ public class SleepTimerManager {
     private volatile boolean stopAfterCurrentTrack = false;
     private volatile Listener listener;
     private volatile String statusLabel = "⏰ Sleep";
-    private float appliedFadeDb = 0f;
+    private volatile float appliedFadeDb = 0f;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -141,10 +141,13 @@ public class SleepTimerManager {
         boolean trackEnd = p.getBoolean(KEY_TRACK_END, false);
         if (deadline > 0L) {
             if (deadline <= System.currentTimeMillis()) {
-                // Expired while nothing was running: nothing left to fade out.
-                endTimeMs = 0L;
-                stopAfterCurrentTrack = false;
-                persist();
+                // Expired while nothing was running: clear persisted state and any stale fade.
+                EqEngine engine = EqEngine.get(appCtx);
+                boolean hadFade = appliedFadeDb != 0f || engine.getSleepFadeDb() != 0f;
+                cancelSilent();
+                if (hadFade && engine.isEngineActive()) {
+                    engine.applyCurrent();
+                }
                 return;
             }
             endTimeMs = deadline;

@@ -4,6 +4,7 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
+import java.util.Random;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -105,6 +106,10 @@ public class KokerUnitTests {
         runCase("clip count is bounded during sustained clipping", KokerUnitTests::clipCountBounded);
         runCase("cancelled measurement delivers no result", KokerUnitTests::cancelledMeasurementSilent);
         runCase("health status can be re-checked in place", KokerUnitTests::healthStatusRecheck);
+        runCase("YouTube track stepping clamps stale indices and wraps safely", KokerUnitTests::youTubeStepBoundsAndShuffle);
+        runCase("MainActivity watches PLAY_AUDIO with a stable listener field", KokerUnitTests::playAudioWatcherLifecycle);
+        runCase("SoundTestEngine handles focus loss and KokerStatus owns Toasts", KokerUnitTests::soundTestFocusAndToastHygiene);
+        runCase("widgets, sleep timer and Car Mode avoid cross-thread races", KokerUnitTests::widgetAndBridgeSafety);
 
         System.out.println("KokerUnitTests: " + passed + " assertions passed, " + failed + " failed.");
         if (failed > 0) System.exit(1);
@@ -670,6 +675,73 @@ public class KokerUnitTests {
         check("MODE_DEFAULT is not a confirmed allow",
                 Pattern.compile("case AppOpsManager\\.MODE_DEFAULT:\\s*return new PlayAudioOpStatus\\(false, false,")
                         .matcher(src).find());
+    }
+
+    // 26. Pure index math for YouTubeStore.advanceTrack: must survive a shrunk playlist
+    //     (currentIndex >= trackCount), negative Prev wraps, and shuffle collision with current.
+    private static void youTubeStepBoundsAndShuffle() {
+        check("empty playlist steps to 0", YouTubeStore.computeSteppedIndex(5, 0, 1, false, null) == 0);
+        check("single-track playlist stays on 0", YouTubeStore.computeSteppedIndex(0, 1, 1, true, new Random(1L)) == 0);
+        check("stale high index clamps to last before stepping forward",
+                YouTubeStore.computeSteppedIndex(99, 3, 1, false, null) == 0);
+        check("negative index clamps to 0 before stepping back to end",
+                YouTubeStore.computeSteppedIndex(-4, 4, -1, false, null) == 3);
+        Random fixedZero = new Random() {
+            @Override public int nextInt(int bound) { return 0; }
+        };
+        check("shuffle avoids repeating current track when n > 1",
+                YouTubeStore.computeSteppedIndex(0, 3, 1, true, fixedZero) == 1);
+    }
+
+    // 27. Live PLAY_AUDIO app-op watcher must hold a stable field reference so stopWatchingMode
+    //     unregisters the exact Binder stub registered in onResume.
+    private static void playAudioWatcherLifecycle() throws Exception {
+        String src = readSource(new File("java/com/buddyapps/kokerqualizer/MainActivity.java"));
+        check("MainActivity holds a final OnOpChangedListener field",
+                src.contains("private final AppOpsManager.OnOpChangedListener playAudioOpListener"));
+        check("MainActivity starts watching android:play_audio",
+                src.contains("startWatchingMode(\"android:play_audio\", getPackageName(), playAudioOpListener)"));
+        check("MainActivity stops watching with the same listener field",
+                src.contains("stopWatchingMode(playAudioOpListener)"));
+    }
+
+    // 28. SoundTestEngine must observe audio-focus loss, throttle route checks even without a
+    //     frequency listener, and leave Toast.makeText exclusively to KokerStatus's fallback.
+    private static void soundTestFocusAndToastHygiene() throws Exception {
+        String ste = readSource(new File("java/com/buddyapps/kokerqualizer/SoundTestEngine.java"));
+        check("SoundTestEngine registers an OnAudioFocusChangeListener",
+                ste.contains("setOnAudioFocusChangeListener("));
+        check("route/freq throttle updates lastReportMs unconditionally",
+                Pattern.compile("if\\s*\\(now - lastReportMs > 90\\)\\s*\\{\\s*lastReportMs = now;")
+                        .matcher(ste).find());
+        File dir = new File("java/com/buddyapps/kokerqualizer");
+        File[] sources = dir.listFiles((d, n) -> n.endsWith(".java"));
+        boolean strayToast = false;
+        if (sources != null) {
+            for (File f : sources) {
+                if ("KokerStatus.java".equals(f.getName())) continue;
+                if (readSource(f).contains("Toast.makeText")) strayToast = true;
+            }
+        }
+        check("no app class outside KokerStatus calls Toast.makeText", !strayToast);
+    }
+
+    // 29. Concurrent widget state maps, expired sleep-timer fade cleanup, and Car Mode single-read bridge.
+    private static void widgetAndBridgeSafety() throws Exception {
+        String w1 = readSource(new File("java/com/buddyapps/kokerqualizer/KokerWidgetProvider.java"));
+        String w2 = readSource(new File("java/com/buddyapps/kokerqualizer/KokerMiniWidgetProvider.java"));
+        String stm = readSource(new File("java/com/buddyapps/kokerqualizer/SleepTimerManager.java"));
+        String car = readSource(new File("java/com/buddyapps/kokerqualizer/CarModeActivity.java"));
+        check("main widget uses ConcurrentHashMap for LAST_STATE",
+                w1.contains("ConcurrentHashMap<Integer, String> LAST_STATE"));
+        check("mini widget uses ConcurrentHashMap for LAST_STATE",
+                w2.contains("ConcurrentHashMap<Integer, String> LAST_STATE"));
+        check("expired sleep timer resets fade via cancelSilent()",
+                Pattern.compile("if\\s*\\(deadline <= System\\.currentTimeMillis\\(\\)\\)[\\s\\S]{0,320}cancelSilent\\(\\);")
+                        .matcher(stm).find());
+        check("Car Mode resolves RemoteBridge once via preferredBridge()",
+                car.contains("private YouTubePlayerView.RemoteBridge preferredBridge()")
+                        && !car.contains("shouldControlInAppYouTube"));
     }
 
     private static List<String> readLines(File sourceFile) throws Exception {

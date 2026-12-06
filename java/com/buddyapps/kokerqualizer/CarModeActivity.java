@@ -252,7 +252,7 @@ public class CarModeActivity extends Activity {
                 float thresh = UiStyle.dpf(this, 92f);
                 if (Math.abs(dx) > thresh && Math.abs(dx) > Math.abs(dy) * 1.9f) {
                     boolean next = dx < 0;
-                    YouTubePlayerView.RemoteBridge inApp = shouldControlInAppYouTube() ? YouTubePlayerView.getActiveRemoteBridge() : null;
+                    YouTubePlayerView.RemoteBridge inApp = preferredBridge();
                     if (inApp != null) {
                         if (next) inApp.playNext(); else inApp.playPrev();
                     } else {
@@ -336,6 +336,7 @@ public class CarModeActivity extends Activity {
     private void syncBackdropListener() {
         if (store.getSettings().carVizBackdrop) {
             backdropViz.setVisibility(View.VISIBLE);
+            engine.setVisualizerPaused(false);
             engine.setVisualizerListener((bars, wave, l, r, clip, bass) ->
                     backdropViz.updateAudio(bars, wave, l, r, clip));
         } else {
@@ -744,11 +745,11 @@ public class CarModeActivity extends Activity {
         return nowPlayingTv;
     }
 
-    private boolean shouldControlInAppYouTube() {
+    private YouTubePlayerView.RemoteBridge preferredBridge() {
         YouTubePlayerView.RemoteBridge inApp = YouTubePlayerView.getActiveRemoteBridge();
-        if (inApp == null || inApp.getNowPlayingLabel() == null) return false;
-        if (inApp.isPlaying()) return true;
-        return !KokerMediaListenerService.isPlayingNow(this);
+        if (inApp == null || inApp.getNowPlayingLabel() == null) return null;
+        if (inApp.isPlaying()) return inApp;
+        return !KokerMediaListenerService.isPlayingNow(this) ? inApp : null;
     }
 
     private void refreshNowPlayingStrip() {
@@ -756,9 +757,10 @@ public class CarModeActivity extends Activity {
         EqStore.EqPreset active = store.getActivePreset();
         int accent = active != null ? active.accentColor : UiStyle.ACCENT_GREEN;
 
-        if (shouldControlInAppYouTube()) {
-            YouTubePlayerView.RemoteBridge inApp = YouTubePlayerView.getActiveRemoteBridge();
-            nowPlayingTv.setText(inApp.getNowPlayingLabel());
+        YouTubePlayerView.RemoteBridge inApp = preferredBridge();
+        String inAppLabel = inApp != null ? inApp.getNowPlayingLabel() : null;
+        if (inApp != null && inAppLabel != null) {
+            nowPlayingTv.setText(inAppLabel);
             nowPlayingTv.setTextColor(accent);
             nowPlayingTv.setBackground(UiStyle.roundRect(0xCC0E1118, EqStore.withAlpha(accent, 110), UiStyle.dp(this, 1), UiStyle.dp(this, 12)));
             if (playPauseBtn != null) {
@@ -801,7 +803,7 @@ public class CarModeActivity extends Activity {
         prev.setContentDescription(getString(R.string.car_prev_desc));
         prev.setOnClickListener(v -> {
             UiStyle.hapticTick(v, this);
-            YouTubePlayerView.RemoteBridge inApp = shouldControlInAppYouTube() ? YouTubePlayerView.getActiveRemoteBridge() : null;
+            YouTubePlayerView.RemoteBridge inApp = preferredBridge();
             if (inApp != null) {
                 inApp.playPrev();
             } else {
@@ -814,7 +816,7 @@ public class CarModeActivity extends Activity {
         playPauseBtn.setContentDescription(getString(R.string.car_play_pause_desc));
         playPauseBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, this);
-            YouTubePlayerView.RemoteBridge inApp = shouldControlInAppYouTube() ? YouTubePlayerView.getActiveRemoteBridge() : null;
+            YouTubePlayerView.RemoteBridge inApp = preferredBridge();
             if (inApp != null) {
                 inApp.togglePlayPause();
             } else {
@@ -827,7 +829,7 @@ public class CarModeActivity extends Activity {
         next.setContentDescription(getString(R.string.car_next_desc));
         next.setOnClickListener(v -> {
             UiStyle.hapticTick(v, this);
-            YouTubePlayerView.RemoteBridge inApp = shouldControlInAppYouTube() ? YouTubePlayerView.getActiveRemoteBridge() : null;
+            YouTubePlayerView.RemoteBridge inApp = preferredBridge();
             if (inApp != null) {
                 inApp.playNext();
             } else {

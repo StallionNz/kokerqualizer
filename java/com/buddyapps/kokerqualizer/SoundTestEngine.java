@@ -7,6 +7,8 @@ import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioTrack;
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 
 import java.util.Random;
 
@@ -32,19 +34,26 @@ public class SoundTestEngine {
         void onRoute(String route);
     }
 
+    public interface StopCallback {
+        void onStopped();
+    }
+
     private static final int SAMPLE_RATE = 44100;
     private final AudioManager audioManager;
     private final AudioAttributes audioAttributes;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private volatile boolean playing = false;
     private volatile int mode = MODE_SINE;
     private volatile float targetFreqHz = 50f;
     private volatile int channelMode = CH_BOTH;
     private volatile float volume = 0.55f;
+    private volatile float duckGain = 1f;
     private volatile FreqCallback freqCallback;
     private volatile ErrorCallback errorCallback;
     private volatile RouteCallback routeCallback;
+    private volatile StopCallback stopCallback;
     private volatile String lastError;
-    private Thread thread;
+    private volatile Thread thread;
 
     public SoundTestEngine(Context context) {
         audioManager = (AudioManager) context.getApplicationContext()
@@ -66,15 +75,24 @@ public class SoundTestEngine {
     public void setFreqCallback(FreqCallback cb) { this.freqCallback = cb; }
     public void setErrorCallback(ErrorCallback cb) { this.errorCallback = cb; }
     public void setRouteCallback(RouteCallback cb) { this.routeCallback = cb; }
+    public void setStopCallback(StopCallback cb) { this.stopCallback = cb; }
+    public void clearCallbacks() {
+        freqCallback = null;
+        errorCallback = null;
+        routeCallback = null;
+        stopCallback = null;
+    }
     public String getLastError() { return lastError; }
     public boolean isPlaying() { return playing; }
 
-    public synchronized void start() {
-        if (playing || (thread != null && thread.isAlive())) return;
+    public synchronized boolean start() {
+        if (playing || (thread != null && thread.isAlive())) return false;
         lastError = null;
+        duckGain = 1f;
         playing = true;
         thread = new Thread(this::runLoop, "KokerSoundTest");
         thread.start();
+        return true;
     }
 
     public synchronized void stop() {
@@ -91,11 +109,24 @@ public class SoundTestEngine {
         int bufBytes = Math.max(minBuf, 4096);
         AudioTrack track = null;
         AudioFocusRequest focusRequest = null;
+        final Thread owner = Thread.currentThread();
+        boolean hadError = false;
         try {
             if (audioManager == null) throw new IllegalStateException("Audio service unavailable");
             focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                     .setAudioAttributes(audioAttributes)
                     .setAcceptsDelayedFocusGain(false)
+                    .setOnAudioFocusChangeListener(change -> {
+                        if (owner != thread) return;
+                        if (change == AudioManager.AUDIOFOCUS_LOSS
+                                || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                            stop();
+                        } else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                            duckGain = 0.2f;
+                        } else if (change == AudioManager.AUDIOFOCUS_GAIN) {
+                            duckGain = 1f;
+                        }
+                    }, mainHandler)
                     .build();
             int focusResult = audioManager.requestAudioFocus(focusRequest);
             if (focusResult != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
@@ -133,7 +164,7 @@ public class SoundTestEngine {
             while (playing) {
                 int m = mode;
                 int ch = channelMode;
-                float vol = volume;
+                float vol = volume * duckGain;
                 float freq = targetFreqHz;
 
                 for (int i = 0; i < framesPerChunk; i++) {
@@ -182,19 +213,24 @@ public class SoundTestEngine {
 
                 long now = System.currentTimeMillis();
                 if (now - lastReportMs > 90) {
-                    String route = describeRoutedDevice(track.getRoutedDevice());
-                    if (!route.equals(lastReportedRoute)) {
-                        lastReportedRoute = route;
-                        RouteCallback routeCb = routeCallback;
-                        if (routeCb != null) {
-                            try { routeCb.onRoute(route); } catch (Throwable ignored) {}
+                    lastReportMs = now;
+                    RouteCallback routeCb = routeCallback;
+                    if (routeCb != null) {
+                        String route = describeRoutedDevice(track.getRoutedDevice());
+                        if (!route.equals(lastReportedRoute)) {
+                            lastReportedRoute = route;
+                            mainHandler.post(() -> {
+                                try { routeCb.onRoute(route); } catch (Throwable ignored) {}
+                            });
                         }
                     }
-                }
-                FreqCallback cb = freqCallback;
-                if (cb != null && now - lastReportMs > 90) {
-                    lastReportMs = now;
-                    cb.onCurrentFreq(freq);
+                    FreqCallback cb = freqCallback;
+                    if (cb != null) {
+                        final float reportHz = freq;
+                        mainHandler.post(() -> {
+                            try { cb.onCurrentFreq(reportHz); } catch (Throwable ignored) {}
+                        });
+                    }
                 }
             }
             if (track != null) {
@@ -206,12 +242,16 @@ public class SoundTestEngine {
                 }
             }
         } catch (Throwable t) {
+            hadError = true;
             String detail = t.getMessage();
-            lastError = "Audio output failed: " + (detail == null || detail.trim().isEmpty()
+            final String errMsg = "Audio output failed: " + (detail == null || detail.trim().isEmpty()
                     ? t.getClass().getSimpleName() : detail);
-            ErrorCallback cb = errorCallback;
+            lastError = errMsg;
+            final ErrorCallback cb = errorCallback;
             if (cb != null) {
-                try { cb.onError(lastError); } catch (Throwable ignored) {}
+                mainHandler.post(() -> {
+                    try { cb.onError(errMsg); } catch (Throwable ignored) {}
+                });
             }
         } finally {
             if (track != null) {
@@ -221,9 +261,20 @@ public class SoundTestEngine {
             if (audioManager != null && focusRequest != null) {
                 try { audioManager.abandonAudioFocusRequest(focusRequest); } catch (Throwable ignored) {}
             }
+            duckGain = 1f;
             playing = false;
             synchronized (SoundTestEngine.this) {
                 if (Thread.currentThread() == thread) thread = null;
+            }
+            if (!hadError) {
+                final StopCallback scb = stopCallback;
+                if (scb != null) {
+                    mainHandler.post(() -> {
+                        if (!playing) {
+                            try { scb.onStopped(); } catch (Throwable ignored) {}
+                        }
+                    });
+                }
             }
         }
     }

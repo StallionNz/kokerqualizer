@@ -2,6 +2,7 @@ package com.buddyapps.kokerqualizer;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AppOpsManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -76,6 +77,32 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
         }
     };
     private boolean stateRefreshPending = false;
+    private boolean playAudioWatcherRegistered = false;
+    private boolean lastPlayAudioBlocked = false;
+
+    private final Runnable playAudioCheckTask = () -> {
+        if (isFinishing() || isDestroyed()) return;
+        boolean nowBlocked = RoutingAndSettingsPanels.isPlayAudioBlocked(this);
+        boolean changed = (nowBlocked != lastPlayAudioBlocked);
+        if (!lastPlayAudioBlocked && nowBlocked) {
+            KokerLog.w("PlayAudioOp", "Android switched android:play_audio to blocked while active");
+            KokerStatus.showLong(this, R.string.status_play_audio_blocked);
+        }
+        lastPlayAudioBlocked = nowBlocked;
+        if (changed && navCtrl != null
+                && navCtrl.getOpenSubPanel() == MainNavigationController.PANEL_HEALTH) {
+            navCtrl.renderOpenSubPanel();
+        }
+    };
+
+    // Stored in a final field so stopWatchingMode matches the exact instance on D8/--release 8.
+    private final AppOpsManager.OnOpChangedListener playAudioOpListener = (op, packageName) -> {
+        if (packageName != null && !packageName.isEmpty() && !getPackageName().equals(packageName)) {
+            return;
+        }
+        stateRefreshHandler.removeCallbacks(playAudioCheckTask);
+        stateRefreshHandler.post(playAudioCheckTask);
+    };
 
     private final BroadcastReceiver stateReceiver = new BroadcastReceiver() {
         @Override
@@ -98,7 +125,7 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
     private final BroadcastReceiver shutdownReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            soundTestEngine.setFreqCallback(null);
+            soundTestEngine.clearCallbacks();
             soundTestEngine.stop();
             if (ytCtrl != null) ytCtrl.stopAndReset();
             finishAndRemoveTask();
@@ -159,7 +186,6 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
                 }
             }
             @Override public void onStopSoundTest() {
-                soundTestEngine.setFreqCallback(null);
                 soundTestEngine.stop();
             }
             @Override public boolean isHostDestroyed() { return isFinishing() || isDestroyed(); }
@@ -189,7 +215,7 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
                 MainDialogsHelper.showSleepTimerDialog(MainActivity.this, () -> ytCtrl.refreshCard());
             }
             @Override public void onStopSoundTest() {
-                soundTestEngine.setFreqCallback(null);
+                soundTestEngine.clearCallbacks();
                 soundTestEngine.stop();
             }
             @Override public void onStopMeasurement() { stopMicMeasurement(); }
@@ -306,6 +332,7 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
             EqService.startOrRefresh(this);
         }
         SleepTimerManager.get(this).setListener(() -> ytCtrl.refreshCard());
+        registerPlayAudioWatcher();
         vizCtrl.attach();
         refreshAllUi(false);
     }
@@ -314,14 +341,16 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
     protected void onPause() {
         super.onPause();
         stateRefreshHandler.removeCallbacks(stateRefreshTask);
+        stateRefreshHandler.removeCallbacks(playAudioCheckTask);
         stateRefreshPending = false;
+        unregisterPlayAudioWatcher();
         YouTubePlayerView.flushCookiesNow();
         try { unregisterReceiver(stateReceiver); } catch (Throwable ignored) {}
         SleepTimerManager.get(this).setListener(null);
         engine.setStatusListener(null);
         vizCtrl.detach();
         engine.setSoloBandIndex(-1);
-        soundTestEngine.setFreqCallback(null);
+        soundTestEngine.clearCallbacks();
         soundTestEngine.stop();
         stopMicMeasurement();
     }
@@ -335,11 +364,13 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
     @Override
     protected void onDestroy() {
         stateRefreshHandler.removeCallbacks(stateRefreshTask);
+        stateRefreshHandler.removeCallbacks(playAudioCheckTask);
         stateRefreshPending = false;
+        unregisterPlayAudioWatcher();
         YouTubePlayerView.flushCookiesNow();
         try { unregisterReceiver(shutdownReceiver); } catch (Throwable ignored) {}
         if (ytCtrl != null) ytCtrl.destroy();
-        soundTestEngine.setFreqCallback(null);
+        soundTestEngine.clearCallbacks();
         soundTestEngine.stop();
         stopMicMeasurement();
         if (Build.VERSION.SDK_INT >= 33 && backCallbackRegistered && backCallback != null) {
@@ -347,6 +378,36 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
             backCallbackRegistered = false;
         }
         super.onDestroy();
+    }
+
+    private void registerPlayAudioWatcher() {
+        if (!playAudioWatcherRegistered) {
+            try {
+                AppOpsManager appOps = (AppOpsManager) getSystemService(Context.APP_OPS_SERVICE);
+                if (appOps != null) {
+                    appOps.startWatchingMode("android:play_audio", getPackageName(), playAudioOpListener);
+                    playAudioWatcherRegistered = true;
+                }
+            } catch (Throwable t) {
+                KokerLog.w("PlayAudioOp", "could not watch android:play_audio", t);
+            }
+        }
+        boolean nowBlocked = RoutingAndSettingsPanels.isPlayAudioBlocked(this);
+        if (!lastPlayAudioBlocked && nowBlocked) {
+            KokerStatus.showLong(this, R.string.status_play_audio_blocked);
+        }
+        lastPlayAudioBlocked = nowBlocked;
+    }
+
+    private void unregisterPlayAudioWatcher() {
+        if (!playAudioWatcherRegistered) return;
+        playAudioWatcherRegistered = false;
+        try {
+            AppOpsManager appOps = (AppOpsManager) getSystemService(Context.APP_OPS_SERVICE);
+            if (appOps != null) appOps.stopWatchingMode(playAudioOpListener);
+        } catch (Throwable t) {
+            KokerLog.w("PlayAudioOp", "could not stop watching android:play_audio", t);
+        }
     }
 
     private void handleBackAction() {

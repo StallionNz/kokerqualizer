@@ -5,7 +5,7 @@ item below is a link to the finding that justifies it — nothing here is invent
 
 | | |
 |---|---|
-| Current release | 2.0.3 (`versionCode` 34) |
+| Current release | 2.0.14 (`versionCode` 45) |
 | Basis | 40 audit findings, 2026-12-04 |
 | Dates | Deliberately none. Milestones are ordered, not scheduled |
 
@@ -139,8 +139,8 @@ the design decisions and their limits stay traceable.
 
 | Feature | Status | Design record |
 |---|---|---|
-| **Mic Measurement Assistant** — six seconds of pink noise, microphone capture, conservative correction curve saved as a new preset | Shipped in the working tree; not yet built or run | [Architecture](ARCHITECTURE.md#measurement-assistant) · [Privacy](PRIVACY.md#microphone--audio-capture) · [Testing](TESTING.md) |
-| **Measurement history** — last five applied measurements, each reloadable or comparable A/B against the preset that was active before measuring; rows follow preset renames and are dropped when their preset is deleted | Shipped in the working tree; not yet built or run | [Architecture](ARCHITECTURE.md#measurement-assistant) · [Privacy](PRIVACY.md#microphone--audio-capture) · [Testing](TESTING.md) |
+| **Mic Measurement Assistant** — six seconds of pink noise, microphone capture, conservative correction curve saved as a new preset | Shipped and verified in 2.0.8–2.0.14 | [Architecture](ARCHITECTURE.md#measurement-assistant) · [Privacy](PRIVACY.md#microphone--audio-capture) · [Testing](TESTING.md) |
+| **Measurement history** — last five applied measurements, each reloadable or comparable A/B against the preset that was active before measuring; rows follow preset renames and are dropped when their preset is deleted | Shipped and verified in 2.0.4–2.0.14 | [Architecture](ARCHITECTURE.md#measurement-assistant) · [Privacy](PRIVACY.md#microphone--audio-capture) · [Testing](TESTING.md) |
 
 Known limits, stated in the UI as well: a single microphone cannot separate speaker, room and its own
 response; the absolute level is unknown, so only the shape of the curve is used; mono capture hides
