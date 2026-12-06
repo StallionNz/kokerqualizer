@@ -4,6 +4,8 @@ All notable changes to **Kokerqualizer** are documented in this file.
 
 ## [Unreleased]
 ### Installable build
+- **2.0.13 (versionCode 44)** caps the clip warning at 9 events, adds a "Re-check audio status" button so the health rows cannot go stale while open, shows indeterminate app-op modes as amber rather than green, abandons focus on permanent loss even after a transient pause, and drops a measurement result or error if the user cancelled before delivery.
+- **2.0.12 (versionCode 43)** clears the red "CLIPS (Tap Trim)" warning after 10s of clean audio instead of leaving it up forever; a transient audio-focus loss now keeps the focus request and resumes playback on AUDIOFOCUS_GAIN instead of staying paused.
 - **2.0.11 (versionCode 42)** reads the installed version from the package manager in the navigation drawer instead of showing a stale hard-coded "v2.0.3" label.
 - **2.0.10 (versionCode 41)** rejects a microphone measurement when its pink-noise output write fails or stops early, instead of analyzing ambient audio and presenting a misleading correction curve.
 - **2.0.9 (versionCode 40)** adds read-only Audio Health Check rows for Android's `PLAY_AUDIO` app-op and `STREAM_MUSIC` volume, so it can report system-level audio blocking or zero media volume without changing settings.

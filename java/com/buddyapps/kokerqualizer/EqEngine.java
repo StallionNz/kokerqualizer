@@ -64,6 +64,9 @@ public class EqEngine {
     private volatile float lastPeakDbfs = -60f; // #10
     private volatile int clipCount = 0;         // #10
     private long lastClipIncrementMs = 0L;
+    private long lastClipSeenMs = 0L;
+    // Bound the red "CLIPS (Tap Trim)" count: sustained clipping must not grow forever.
+    private static final int MAX_CLIP_COUNT = 9;
 
     private volatile VisualizerListener vizListener;
     private StatusListener statusListener;
@@ -162,7 +165,11 @@ public class EqEngine {
     public float getLiveBassEnergy() { return smoothBassEnergy; }
     public float getLastPeakDbfs() { return lastPeakDbfs; }
     public int getClipCount() { return clipCount; }
-    public void resetClipCount() { clipCount = 0; }
+    public synchronized void resetClipCount() {
+        clipCount = 0;
+        lastClipSeenMs = 0L;
+        lastClipIncrementMs = 0L;
+    }
 
     public synchronized boolean autoTrimPreamp() {
         EqStore store = EqStore.get(appCtx);
@@ -171,7 +178,7 @@ public class EqEngine {
         if (p == null) return false;
         p.preampDb = EqStore.clamp(Math.round((p.preampDb - 2.0f) * 10f) / 10f, -12f, 12f);
         if (!store.addOrUpdatePreset(p)) return false;
-        clipCount = 0;
+        resetClipCount();
         applyCurrent();
         return true;
     }
@@ -759,12 +766,18 @@ public class EqEngine {
         float maxAmp = Math.max(peakL, peakR);
         lastPeakDbfs = maxAmp > 0.001f ? (float) (20.0 * Math.log10(maxAmp)) : -60f;
         boolean clipping = maxAmp > 0.94f;
+        long nowMs = System.currentTimeMillis();
         if (clipping) {
-            long nowMs = System.currentTimeMillis();
+            lastClipSeenMs = nowMs;
             if (nowMs - lastClipIncrementMs > 500L) {
                 lastClipIncrementMs = nowMs;
-                clipCount++;
+                // Saturate instead of growing without bound during a long loud passage.
+                clipCount = Math.min(clipCount + 1, MAX_CLIP_COUNT);
             }
+        } else if (clipCount > 0 && nowMs - lastClipSeenMs > 10_000L) {
+            // A single loud moment must not leave the red "CLIPS (Tap Trim)" warning up
+            // forever. Once the signal has been clean for 10s, retire the stale count.
+            resetClipCount();
         }
         VisualizerListener l = vizListener;
         if (l != null) l.onAudioData(smoothBars, waveBuf, smoothVuL, smoothVuR, clipping, smoothBassEnergy);

@@ -314,6 +314,18 @@ class RoutingAndSettingsPanels {
         PlayAudioOpStatus playAudioStatus = readPlayAudioOpStatus(ctx);
         MusicVolumeStatus musicVolumeStatus = readMusicVolumeStatus(ctx);
 
+        // The rows below are snapshots. Without a way to re-read them in place, an app-op or
+        // volume change while this panel is open stays invisible until an unrelated UI refresh.
+        TextView recheck = UiStyle.makePill(ctx, "↻  Re-check audio status", true, accent);
+        recheck.setOnClickListener(v -> {
+            UiStyle.hapticTick(v, ctx);
+            host.onStateMutated();
+        });
+        LinearLayout.LayoutParams recheckLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        recheckLp.bottomMargin = UiStyle.dp(ctx, 10);
+        wrap.addView(recheck, recheckLp);
+
         int bm = EqStore.get(ctx).getSettings().bandMode;
         String bandLabel = bm == EqStore.BANDS_15 ? "15-Band Pro" : (bm == EqStore.BANDS_10 ? "10-Band" : "5-Band");
         addHealthRow(ctx, wrap,
@@ -445,14 +457,14 @@ class RoutingAndSettingsPanels {
                     return new PlayAudioOpStatus(true, true,
                             "BLOCKED — Android denies Koker's audio output (android:play_audio). Koker only reports this status; it does not change system settings.");
                 case AppOpsManager.MODE_FOREGROUND:
-                    return new PlayAudioOpStatus(false, true,
-                            "Foreground-only — Android may block Koker's audio when the app is in the background. Koker does not change system settings.");
+                    return new PlayAudioOpStatus(false, false,
+                            "Foreground-only — Android may block Koker's audio when the app is in the background. If sound is still silent, check the playback route or another audio policy. Koker does not change system settings.");
                 case AppOpsManager.MODE_ALLOWED:
                     return new PlayAudioOpStatus(false, true,
                             "Allowed by Android (android:play_audio). If sound is still silent, check the playback route or another audio policy.");
                 case AppOpsManager.MODE_DEFAULT:
-                    return new PlayAudioOpStatus(false, true,
-                            "No explicit block reported; Android is applying its default audio-output policy.");
+                    return new PlayAudioOpStatus(false, false,
+                            "No explicit block reported; Android is applying its default audio-output policy, so this is not a confirmed allow. If sound is still silent, check the playback route or another audio policy.");
                 default:
                     return new PlayAudioOpStatus(false, false,
                             "Status unavailable: Android returned an unrecognized PLAY_AUDIO mode (" + mode + ").");

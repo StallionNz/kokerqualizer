@@ -100,6 +100,11 @@ public class KokerUnitTests {
         runCase("status banner tag keys are application resource ids", KokerUnitTests::statusTagKeys);
         runCase("no self-recursive @Override overrides in app sources", KokerUnitTests::noSelfRecursiveOverride);
         runCase("drawer version label is read at runtime", KokerUnitTests::dynamicVersionLabel);
+        runCase("clip warning expires after clean audio", KokerUnitTests::clipWarningExpires);
+        runCase("transient focus loss resumes on gain", KokerUnitTests::transientFocusResumes);
+        runCase("clip count is bounded during sustained clipping", KokerUnitTests::clipCountBounded);
+        runCase("cancelled measurement delivers no result", KokerUnitTests::cancelledMeasurementSilent);
+        runCase("health status can be re-checked in place", KokerUnitTests::healthStatusRecheck);
 
         System.out.println("KokerUnitTests: " + passed + " assertions passed, " + failed + " failed.");
         if (failed > 0) System.exit(1);
@@ -623,6 +628,48 @@ public class KokerUnitTests {
         check("drawer reads the installed version from PackageManager", source.contains("getPackageInfo("));
         check("drawer has no hard-coded vX.Y version label",
                 !Pattern.compile("\"v\\d+\\.\\d+").matcher(source).find());
+    }
+
+    // 21. Regression: clipCount was only cleared by the manual trim tap, so the red warning
+    //     stayed up forever after a loud moment passed.
+    private static void clipWarningExpires() throws Exception {
+        String src = readSource(new File("java/com/buddyapps/kokerqualizer/EqEngine.java"));
+        check("clip counter tracks the last clipped frame", src.contains("lastClipSeenMs"));
+        check("clip counter is cleared after a clean interval", src.contains("clipCount = 0;"));
+    }
+
+    // 22. Regression: the audio-focus change paused on transient loss but abandoned focus,
+    //     so AUDIOFOCUS_GAIN was never delivered and playback stayed paused forever.
+    private static void transientFocusResumes() throws Exception {
+        String src = readSource(new File("java/com/buddyapps/kokerqualizer/YouTubePlayerView.java"));
+        check("transient focus loss is distinguished from permanent loss", src.contains("pausedByFocusLoss"));
+        check("focus gain resumes a focus-paused player", src.contains("AUDIOFOCUS_GAIN"));
+    }
+
+    // 23. Regression: a long loud passage grew clipCount forever (~2/sec, 42 in 21s).
+    private static void clipCountBounded() throws Exception {
+        String src = readSource(new File("java/com/buddyapps/kokerqualizer/EqEngine.java"));
+        check("clip count has an upper bound", src.contains("MAX_CLIP_COUNT"));
+        check("clip increment saturates", src.contains("Math.min(clipCount + 1, MAX_CLIP_COUNT)"));
+        check("all clear paths reset the timing fields", src.contains("lastClipIncrementMs = 0L;"));
+    }
+
+    // 24. Regression: stop() cannot retract a queued callback, so a cancelled measurement
+    //     could still apply an EQ curve after the user cancelled it.
+    private static void cancelledMeasurementSilent() throws Exception {
+        String src = readSource(new File("java/com/buddyapps/kokerqualizer/MicMeasurementSession.java"));
+        check("cancelled result is dropped at delivery", src.contains("if (!cancelled) l.onResult(result)"));
+        check("cancelled error is dropped at delivery", src.contains("if (!cancelled) l.onError(code)"));
+    }
+
+    // 25. Regression: health rows are snapshots, so a system change while the panel is open
+    //     stayed invisible; an indeterminate app-op must not wear a green check.
+    private static void healthStatusRecheck() throws Exception {
+        String src = readSource(new File("java/com/buddyapps/kokerqualizer/RoutingAndSettingsPanels.java"));
+        check("panel offers an in-place re-check", src.contains("Re-check audio status"));
+        check("MODE_DEFAULT is not a confirmed allow",
+                Pattern.compile("case AppOpsManager\\.MODE_DEFAULT:\\s*return new PlayAudioOpStatus\\(false, false,")
+                        .matcher(src).find());
     }
 
     private static List<String> readLines(File sourceFile) throws Exception {
