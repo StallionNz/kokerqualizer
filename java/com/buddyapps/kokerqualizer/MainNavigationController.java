@@ -2,6 +2,8 @@ package com.buddyapps.kokerqualizer;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -218,7 +220,7 @@ class MainNavigationController {
         drawerContent.addView(brand);
 
         TextView sub = new TextView(activity);
-        sub.setText("v2.0.3 • 15B Pro DSP + Auto-EQ + Morph");
+        sub.setText("v" + appVersion(activity) + " • 15B Pro DSP + Auto-EQ + Morph");
         sub.setTextColor(UiStyle.TEXT_MUTED);
         sub.setTextSize(12f);
         sub.setPadding(0, UiStyle.dp(activity, 2), 0, UiStyle.dp(activity, 18));
@@ -287,5 +289,18 @@ class MainNavigationController {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = UiStyle.dp(activity, 9);
         parent.addView(tv, lp);
+    }
+
+    /** Reads the installed version at runtime so the drawer never shows a stale hard-coded label. */
+    private static String appVersion(Activity activity) {
+        try {
+            PackageManager pm = activity.getPackageManager();
+            PackageInfo info = pm.getPackageInfo(activity.getPackageName(), 0);
+            String version = info.versionName;
+            if (version != null && !version.trim().isEmpty()) return version.trim();
+        } catch (Throwable ignored) {
+            // Falls through to a neutral label; a missing version must never break the drawer.
+        }
+        return "unknown";
     }
 }

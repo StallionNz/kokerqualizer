@@ -99,6 +99,7 @@ public class KokerUnitTests {
         runCase("forged audio-session broadcasts are not trusted", KokerUnitTests::audioSessionGate);
         runCase("status banner tag keys are application resource ids", KokerUnitTests::statusTagKeys);
         runCase("no self-recursive @Override overrides in app sources", KokerUnitTests::noSelfRecursiveOverride);
+        runCase("drawer version label is read at runtime", KokerUnitTests::dynamicVersionLabel);
 
         System.out.println("KokerUnitTests: " + passed + " assertions passed, " + failed + " failed.");
         if (failed > 0) System.exit(1);
@@ -608,6 +609,20 @@ public class KokerUnitTests {
                 }
             }
         }
+    }
+
+    // 20. Regression: a hard-coded drawer version ("v2.0.3") silently goes stale on every
+    //     release. The label must come from PackageManager at runtime.
+    private static void dynamicVersionLabel() throws Exception {
+        File nav = new File("java/com/buddyapps/kokerqualizer/MainNavigationController.java");
+        if (!nav.exists()) {
+            check("navigation controller source missing", false);
+            return;
+        }
+        String source = readSource(nav);
+        check("drawer reads the installed version from PackageManager", source.contains("getPackageInfo("));
+        check("drawer has no hard-coded vX.Y version label",
+                !Pattern.compile("\"v\\d+\\.\\d+").matcher(source).find());
     }
 
     private static List<String> readLines(File sourceFile) throws Exception {
