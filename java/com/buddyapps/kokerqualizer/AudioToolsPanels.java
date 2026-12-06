@@ -12,6 +12,7 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -58,6 +59,16 @@ class AudioToolsPanels {
         freqReadout.setTypeface(null, android.graphics.Typeface.BOLD);
         freqReadout.setGravity(Gravity.CENTER);
         mainCard.addView(freqReadout);
+
+        TextView routeReadout = new TextView(ctx);
+        routeReadout.setText("Actual output: waiting for playback");
+        routeReadout.setTextColor(UiStyle.TEXT_SECONDARY);
+        routeReadout.setTextSize(12f);
+        routeReadout.setGravity(Gravity.CENTER);
+        routeReadout.setPadding(0, UiStyle.dp(ctx, 4), 0, UiStyle.dp(ctx, 4));
+        mainCard.addView(routeReadout);
+        ste.setRouteCallback(route -> routeReadout.post(
+                () -> routeReadout.setText("Actual output: " + route)));
 
         ste.setFreqCallback(hz -> freqReadout.post(() -> {
             if (ste.getMode() == SoundTestEngine.MODE_PINK_NOISE) {
@@ -202,6 +213,11 @@ class AudioToolsPanels {
 
         TextView playBtn = new TextView(ctx);
         DrawerPanels.stylePlayBtn(ctx, playBtn, ste.isPlaying(), accent);
+        ste.setErrorCallback(message -> playBtn.post(() -> {
+            freqReadout.setText("Audio output failed");
+            DrawerPanels.stylePlayBtn(ctx, playBtn, false, accent);
+            Toast.makeText(ctx, message, Toast.LENGTH_LONG).show();
+        }));
         playBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, ctx);
             if (ste.isPlaying()) {

@@ -63,6 +63,7 @@ public final class MicMeasurementSession {
     private volatile boolean running = false;
     private volatile boolean playing = false;
     private volatile boolean cancelled = false;
+    private volatile boolean stimulusFailed = false;
     private volatile Listener listener;
     private Thread thread;
 
@@ -89,6 +90,7 @@ public final class MicMeasurementSession {
         }
         listener = l;
         cancelled = false;
+        stimulusFailed = false;
         running = true;
         thread = new Thread(this::run, "koker-measure");
         thread.start();
@@ -152,6 +154,9 @@ public final class MicMeasurementSession {
             }
 
             final AudioTrack out = track;
+            // AudioTrack.write() only queues data until playback has been started.
+            // Starting the writer without play() records silence during the measurement.
+            track.play();
             playing = true;
             writer = new Thread(() -> writeStimulus(out), "koker-measure-out");
             writer.start();
@@ -169,7 +174,15 @@ public final class MicMeasurementSession {
             long endMs = startMs + DURATION_MS;
 
             while (!cancelled && frames < MAX_FRAMES && SystemClock.elapsedRealtime() < endMs) {
+                if (stimulusFailed) {
+                    fail(ERROR_TRACK);
+                    return;
+                }
                 int read = record.read(buffer, 0, buffer.length);
+                if (stimulusFailed) {
+                    fail(ERROR_TRACK);
+                    return;
+                }
                 if (read <= 0) {
                     if (read == AudioRecord.ERROR_DEAD_OBJECT || read == AudioRecord.ERROR_BAD_VALUE
                             || read == AudioRecord.ERROR_INVALID_OPERATION) {
@@ -196,6 +209,10 @@ public final class MicMeasurementSession {
             }
 
             if (cancelled) return;
+            if (stimulusFailed) {
+                fail(ERROR_TRACK);
+                return;
+            }
             postProgress(100, STAGE_ANALYZING);
 
             float[][] captured = new float[frames][];
@@ -204,6 +221,10 @@ public final class MicMeasurementSession {
             MeasurementAnalyzer.Result result = MeasurementAnalyzer.analyze(
                     captured, SAMPLE_RATE, EqStore.ISO_CENTERS, clippingRatio);
             if (cancelled) return;
+            if (stimulusFailed) {
+                fail(ERROR_TRACK);
+                return;
+            }
             postResult(result);
         } catch (SecurityException se) {
             fail(ERROR_PERMISSION);
@@ -243,9 +264,31 @@ public final class MicMeasurementSession {
                 pcm[i * 2] = v;
                 pcm[i * 2 + 1] = v;
             }
-            try {
-                if (track.write(pcm, 0, pcm.length) < 0) return;
-            } catch (Throwable t) {
+            int offset = 0;
+            while (offset < pcm.length && playing && !cancelled) {
+                int remaining = pcm.length - offset;
+                try {
+                    int written = track.write(pcm, offset, remaining);
+                    if (written <= 0 || written > remaining) {
+                        if (playing && !cancelled) {
+                            stimulusFailed = true;
+                            KokerLog.w("MicMeasurementSession",
+                                    "pink-noise AudioTrack.write returned " + written + " of " + remaining);
+                        }
+                        return;
+                    }
+                    offset += written;
+                } catch (Throwable t) {
+                    if (playing && !cancelled) {
+                        stimulusFailed = true;
+                        KokerLog.w("MicMeasurementSession", "pink-noise AudioTrack.write failed", t);
+                    }
+                    return;
+                }
+            }
+            if (offset < pcm.length && playing && !cancelled) {
+                stimulusFailed = true;
+                KokerLog.w("MicMeasurementSession", "pink-noise writer stopped before a full buffer was queued");
                 return;
             }
         }

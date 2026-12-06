@@ -4,6 +4,12 @@ All notable changes to **Kokerqualizer** are documented in this file.
 
 ## [Unreleased]
 ### Installable build
+- **2.0.10 (versionCode 41)** rejects a microphone measurement when its pink-noise output write fails or stops early, instead of analyzing ambient audio and presenting a misleading correction curve.
+- **2.0.9 (versionCode 40)** adds read-only Audio Health Check rows for Android's `PLAY_AUDIO` app-op and `STREAM_MUSIC` volume, so it can report system-level audio blocking or zero media volume without changing settings.
+- **2.0.8 (versionCode 39)** starts the measurement assistant's `AudioTrack` before writing pink-noise samples; previously it could record while only queueing inaudible data.
+- **2.0.7 (versionCode 38)** requests media audio focus for Sound Test and embedded YouTube playback, reports focus denial, and abandons focus when playback stops.
+- **2.0.6 (versionCode 37)** shows the Sound Test Suite's actual `AudioTrack` routed device, so its route readout identifies the output Android selected for the tone.
+- **2.0.5 (versionCode 36)** reports AudioTrack initialization and write failures in the Sound Test Suite instead of silently leaving its UI in a playing state.
 - **2.0.4 (versionCode 35)** packages the audit fixes below for install. It is signed with the debug keystore when no release keystore is set, same as 2.0.3, so an update can replace that build.
 
 ### Orb toggle crash fix (2026-12-05)

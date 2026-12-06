@@ -120,6 +120,8 @@ public class KokerMediaListenerService extends NotificationListenerService {
         try {
             PlaybackState st = mc.getPlaybackState();
             return st != null && st.getState() == PlaybackState.STATE_PLAYING;
+        } catch (Throwable ignored) {
+            return false;
         } finally {
             release(mc);
         }
