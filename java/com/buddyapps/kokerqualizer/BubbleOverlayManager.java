@@ -211,15 +211,20 @@ public class BubbleOverlayManager {
                 try { wm.removeView(orbView); } catch (Throwable ignored) {}
             }
             orbView = null;
+            EqEngine.get(ctx).setOrbBeatCaptureWanted(false);
         });
     }
 
     public void refreshUi() {
         runOnMain(() -> {
-            if (!shown) return;
+            if (!shown) {
+                EqEngine.get(ctx).setOrbBeatCaptureWanted(false);
+                return;
+            }
             EqStore store = EqStore.get(ctx);
             EqStore.Settings s = store.getSettings();
             boolean active = s.eqEnabled && !EqEngine.get(ctx).isAbFlatCompare();
+            EqEngine.get(ctx).setOrbBeatCaptureWanted(active && s.orbBeatReactive);
             int desiredSize = computeOrbSizePx(s);
             boolean desiredTucked = isTuckedLandscape(s);
             if (orbView != null && orbParams != null && wm != null && (desiredSize != currentOrbPx || desiredTucked != currentTucked)) {

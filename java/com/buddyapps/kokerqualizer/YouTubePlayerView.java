@@ -9,6 +9,7 @@ import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.MotionEvent;
+import android.view.View;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
@@ -48,12 +49,15 @@ public class YouTubePlayerView extends FrameLayout {
         return activeRemoteBridge;
     }
 
-    private final WebView webView;
+    private final PlayerWebView webView;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final AudioManager audioManager;
     private AudioFocusRequest playbackFocusRequest;
     private boolean playbackFocusHeld;
     private boolean pausedByFocusLoss;
+    private volatile boolean destroyed = false;
+    private volatile boolean stoppedOrReset = false;
+    private volatile boolean userPaused = false;
     private volatile Listener listener;
     private volatile boolean playerReady = false;
     private volatile boolean isPlaying = false;
@@ -78,6 +82,21 @@ public class YouTubePlayerView extends FrameLayout {
     private String lastNavigationUrl = null;
     private int revealGen = 0;
 
+    private class PlayerWebView extends WebView {
+        PlayerWebView(Context context) {
+            super(context);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            if (fullWebMode || usingWebFallback) {
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+            }
+            return super.onTouchEvent(event);
+        }
+
+    }
+
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     public YouTubePlayerView(Context context) {
         super(context);
@@ -85,15 +104,7 @@ public class YouTubePlayerView extends FrameLayout {
                 .getSystemService(Context.AUDIO_SERVICE);
         setBackgroundColor(Color.BLACK);
 
-        webView = new WebView(context) {
-            @Override
-            public boolean onTouchEvent(MotionEvent event) {
-                if (fullWebMode || usingWebFallback) {
-                    if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
-                }
-                return super.onTouchEvent(event);
-            }
-        };
+        webView = new PlayerWebView(context);
         webView.setBackgroundColor(Color.BLACK);
         WebSettings ws = webView.getSettings();
         ws.setJavaScriptEnabled(true);
@@ -119,6 +130,14 @@ public class YouTubePlayerView extends FrameLayout {
 
         webView.setWebChromeClient(new WebChromeClient());
         webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                if (request != null && request.getUrl() != null && isAdRequest(request.getUrl())) {
+                    return emptyResponse();
+                }
+                return super.shouldInterceptRequest(view, request);
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 if (request == null || request.getUrl() == null) return true;
@@ -173,6 +192,11 @@ public class YouTubePlayerView extends FrameLayout {
             }
 
             @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                super.onPageStarted(view, url, favicon);
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 noteCommittedUrl(url);
@@ -223,6 +247,15 @@ public class YouTubePlayerView extends FrameLayout {
                                     + "    setTimeout(function(){ forceUnmute(document.querySelector('video')); },200);"
                                     + "  });"
                                     + "}"
+                                    + "function killAds(){"
+                                    + "  try{var skip=document.querySelector('.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-skip-ad-button,button.ytp-ad-overlay-close-button,.videoAdUiSkipButton'); if(skip){skip.click();}"
+                                    + "    var mp=document.getElementById('movie_player');"
+                                    + "    if(mp&&mp.classList&&mp.classList.contains('ad-showing')){ var av=document.querySelector('video'); if(av&&isFinite(av.duration)&&av.duration>0){ try{av.currentTime=av.duration;}catch(e){} } var sb=document.querySelector('.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-skip-ad-button'); if(sb) sb.click(); }"
+                                    + "    var ads=document.querySelectorAll('ytm-companion-ad-renderer,ytm-promoted-sparkles-web-renderer,ad-slot-renderer,ytd-action-companion-ad-renderer,ytd-promoted-sparkles-web-renderer,#player-ads,.ytp-ad-module');"
+                                    + "    for(var i=0;i<ads.length;i++){ads[i].style.display='none';}"
+                                    + "  }catch(e){}"
+                                    + "}"
+                                    + "if(!window.__kokerAdWatch){window.__kokerAdWatch=setInterval(killAds,700);}"
                                     + "var tries=0;"
                                     + "function hook(){"
                                     + "  var v=document.querySelector('video');"
@@ -321,6 +354,7 @@ public class YouTubePlayerView extends FrameLayout {
     public boolean isFullWebActive() { return fullWebMode || usingWebFallback; }
     public boolean canGoBackInWeb() { return (fullWebMode || usingWebFallback) && webView != null && webView.canGoBack(); }
     public void goBackInWeb() { if (webView != null && webView.canGoBack()) webView.goBack(); }
+
     public void loadDirectUrl(String url) {
         if (url == null || url.isEmpty()) return;
         try {
@@ -331,6 +365,8 @@ public class YouTubePlayerView extends FrameLayout {
         } catch (Throwable ignored) {
             return;
         }
+        stoppedOrReset = false;
+        userPaused = false;
         usingWebFallback = true;
         iframeLoaded = false;
         playerReady = false;
@@ -338,6 +374,8 @@ public class YouTubePlayerView extends FrameLayout {
         loadWebUrl(url);
     }
     public void stopAndReset() {
+        stoppedOrReset = true;
+        userPaused = true;
         abandonPlaybackAudioFocus();
         pausedByFocusLoss = false;
         isPlaying = false;
@@ -357,12 +395,16 @@ public class YouTubePlayerView extends FrameLayout {
     public static void flushCookiesNow() {
         try { CookieManager.getInstance().flush(); } catch (Throwable ignored) {}
     }
+    public static void flushCookiesAsync() {
+        // CookieManager must be called on the main thread
+        new Handler(Looper.getMainLooper()).post(YouTubePlayerView::flushCookiesNow);
+    }
 
     public boolean isVideoOnly() { return videoOnly; }
 
     /**
-     * Video pill. Passing true again only re-scrolls to the player; it does not collapse it.
-     * The stored playlist id is kept so app Next/Prev still advance, but the watch URL omits {@code list}.
+     * Toggle between Video view and compact Mini view. When already on a watch page, CSS and
+     * layout update in place without reloading the URL so playback does not restart from 0:00.
      */
     public void setVideoOnly(boolean only) {
         if (this.videoOnly == only) {
@@ -371,30 +413,26 @@ public class YouTubePlayerView extends FrameLayout {
         }
         this.videoOnly = only;
         if (only) {
-            // Switching from the iframe card to the watch page needs a page load: the
-            // iframe API cannot hide YouTube's page chrome. Previously this only reloaded
-            // when full-web/fallback was already active, so the Video pill did nothing
-            // on a fresh install.
             if (currentVideoId != null && !currentVideoId.isEmpty()) {
-                String url = watchUrl(currentVideoId, currentPlaylistId, true);
-                if (!url.isEmpty()) {
-                    wantAutoplay = isPlaying;
-                    if (!fullWebMode) usingWebFallback = true;
-                    loadWebUrl(url);
+                boolean alreadyOnCurrentWatch = (fullWebMode || usingWebFallback)
+                        && lastNavigationUrl != null
+                        && lastNavigationUrl.contains("watch?v=" + currentVideoId);
+                if (!alreadyOnCurrentWatch) {
+                    String url = watchUrl(currentVideoId, currentPlaylistId, true);
+                    if (!url.isEmpty()) {
+                        wantAutoplay = isPlaying;
+                        if (!fullWebMode) usingWebFallback = true;
+                        loadWebUrl(url);
+                    }
                 }
                 revealVideo();
             }
             return;
         }
-        // Leaving video-only mode: return to the iframe card unless Full Web Mode owns the page.
-        if (currentVideoId != null && !currentVideoId.isEmpty()) {
-            if (!fullWebMode && usingWebFallback) {
-                usingWebFallback = false;
-                loadTrack(currentVideoId, currentPlaylistId, isPlaying);
-            } else if (fullWebMode) {
-                String url = watchUrl(currentVideoId, currentPlaylistId, false);
-                if (!url.isEmpty()) loadWebUrl(url);
-            }
+        // Leaving video-only mode: keep the active watch/iframe session playing in place and
+        // simply unhide page chrome / shrink card height instead of restarting the song.
+        if (fullWebMode || usingWebFallback) {
+            revealOnce();
         }
     }
 
@@ -437,6 +475,8 @@ public class YouTubePlayerView extends FrameLayout {
         }
         String safeVid = sanitize(videoId);
         String safePl = playlistId != null ? sanitize(playlistId) : "";
+        stoppedOrReset = false;
+        if (autoplay) userPaused = false;
         if (autoplay && !requestPlaybackAudioFocus()) {
             autoplay = false;
             KokerStatus.showLong(getContext(), "Audio focus is unavailable; playback was paused.");
@@ -444,6 +484,9 @@ public class YouTubePlayerView extends FrameLayout {
         currentVideoId = safeVid;
         currentPlaylistId = safePl.isEmpty() ? null : safePl;
         wantAutoplay = autoplay;
+        if (autoplay) {
+            isPlaying = true;
+        }
 
         boolean useWatchPage = fullWebMode || videoOnly;
         if (useWatchPage) {
@@ -473,27 +516,31 @@ public class YouTubePlayerView extends FrameLayout {
     }
 
     public void play() {
+        stoppedOrReset = false;
+        userPaused = false;
         pausedByFocusLoss = false;
         if (!requestPlaybackAudioFocus()) {
             KokerStatus.showLong(getContext(), "Audio focus is unavailable; playback could not start.");
             return;
         }
+        isPlaying = true;
         if (fullWebMode || usingWebFallback) {
             webView.evaluateJavascript(
                     "(function(){var v=document.querySelector('video');if(v){v.muted=false;v.volume=1;v.play();}"
-                            + "var mp=document.getElementById('movie_player');if(mp&&mp.unMute){try{mp.unMute();mp.setVolume(100);}catch(e){}}})();", null);
-            isPlaying = true;
+                            + "var mp=document.getElementById('movie_player');if(mp&&mp.unMute){try{mp.unMute();mp.setVolume(100);if(mp.playVideo)mp.playVideo();}catch(e){}}})();", null);
             if (listener != null) listener.onPlaybackStateChanged(true);
             return;
         }
         if (playerReady) {
             webView.evaluateJavascript("if(window.kokerPlay) kokerPlay();", null);
+            if (listener != null) listener.onPlaybackStateChanged(true);
         } else if (currentVideoId != null) {
             loadTrack(currentVideoId, currentPlaylistId, true);
         }
     }
 
     public void pause() {
+        userPaused = true;
         pausedByFocusLoss = false;
         pauseInternal();
         abandonPlaybackAudioFocus();
@@ -523,9 +570,9 @@ public class YouTubePlayerView extends FrameLayout {
                     .setOnAudioFocusChangeListener(change -> {
                         if (change == AudioManager.AUDIOFOCUS_LOSS) {
                             mainHandler.post(() -> {
-                                // Unconditional: a prior transient loss may already have paused us;
-                                // a permanent loss must still abandon focus and clear the flag.
+                                // Permanent loss: pause and abandon focus so other apps can play.
                                 pause();
+                                abandonPlaybackAudioFocus();
                             });
                         } else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
                             mainHandler.post(() -> {
@@ -581,8 +628,12 @@ public class YouTubePlayerView extends FrameLayout {
     }
 
     public void destroyPlayer() {
+        destroyed = true;
+        stoppedOrReset = true;
+        userPaused = true;
         abandonPlaybackAudioFocus();
         pausedByFocusLoss = false;
+        isPlaying = false;
         listener = null;
         mainHandler.removeCallbacksAndMessages(null);
         try {
@@ -676,6 +727,32 @@ public class YouTubePlayerView extends FrameLayout {
 
     private static String sanitize(String id) {
         return YouTubeUrls.sanitize(id);
+    }
+
+    private static boolean isAdRequest(android.net.Uri uri) {
+        if (uri == null) return false;
+        String host = uri.getHost();
+        String h = host == null ? "" : host.toLowerCase(java.util.Locale.US);
+        String path = uri.getPath();
+        String p = path == null ? "" : path.toLowerCase(java.util.Locale.US);
+        String full = uri.toString().toLowerCase(java.util.Locale.US);
+        if (h.contains("doubleclick.net") || h.contains("googlesyndication.com")
+                || h.contains("googleadservices.com") || h.contains("adservice.google")
+                || h.contains("imasdk.googleapis.com") || h.contains("pagead")
+                || h.contains("google-analytics.com")) return true;
+        if ((h.contains("youtube.com") || h.contains("googlevideo.com"))
+                && (p.contains("/api/stats/ads") || p.contains("/pagead/") || p.contains("/ptracking")
+                    || p.contains("/pcs/activeview") || p.contains("/get_midroll")
+                    || full.contains("adformat=") || full.contains("&ad_type=") || full.contains("adunit"))) {
+            return true;
+        }
+        return false;
+    }
+
+    private static android.webkit.WebResourceResponse emptyResponse() {
+        return new android.webkit.WebResourceResponse("text/plain", "UTF-8", 204, "No Content",
+                java.util.Collections.<String, String>emptyMap(),
+                new java.io.ByteArrayInputStream(new byte[0]));
     }
 
     private static boolean isTrustedYouTubeHost(String host) {
@@ -784,6 +861,7 @@ public class YouTubePlayerView extends FrameLayout {
             // main thread (and read by the UI), so publish them there.
             mainHandler.post(() -> {
                 currentVideoId = safeId;
+                userPaused = false;
                 wantAutoplay = true;
                 isPlaying = true;
             });
@@ -809,6 +887,7 @@ public class YouTubePlayerView extends FrameLayout {
                 if (url.isEmpty()) return;
                 if (!url.contains("autoplay=")) url += "&autoplay=1";
                 wantAutoplay = true;
+                userPaused = false;
                 isPlaying = true;
                 loadWebUrl(url);
                 if (listener != null) listener.onPlaybackStateChanged(true);
@@ -827,20 +906,24 @@ public class YouTubePlayerView extends FrameLayout {
                         KokerStatus.showLong(getContext(), "Audio focus is unavailable; playback was paused.");
                         return;
                     }
+                    userPaused = false;
                     isPlaying = true;
                     if (listener != null) listener.onPlaybackStateChanged(true);
                 } else if (state == 2) {
                     isPlaying = false;
                     // A transient-focus pause must keep the focus request so GAIN can resume us.
-                    if (!pausedByFocusLoss) abandonPlaybackAudioFocus();
+                    if (!pausedByFocusLoss) {
+                        abandonPlaybackAudioFocus();
+                    }
                     if (listener != null) listener.onPlaybackStateChanged(false);
                 } else if (state == 0) {
                     isPlaying = false;
-                    abandonPlaybackAudioFocus();
                     if (listener != null) {
                         listener.onPlaybackStateChanged(false);
                         listener.onTrackEnded();
                     }
+                    if (!isPlaying) {
+                        abandonPlaybackAudioFocus();
                 }
             });
         }

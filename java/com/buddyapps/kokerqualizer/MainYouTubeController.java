@@ -137,12 +137,13 @@ class MainYouTubeController {
         ytVideoToggleBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, activity);
             YouTubeStore.YtState st = ytStore.getState();
-            st.videoExpanded = true;
-            st.videoOnly = true;
+            boolean nextVideoOnly = !st.videoOnly;
+            st.videoOnly = nextVideoOnly;
+            st.videoExpanded = nextVideoOnly;
             ytStore.save();
-            if (ytPlayerView != null) ytPlayerView.setVideoOnly(true);
+            if (ytPlayerView != null) ytPlayerView.setVideoOnly(nextVideoOnly);
             refreshCard();
-            scrollPlayerIntoView();
+            if (nextVideoOnly) scrollPlayerIntoView();
         });
         hdr.addView(ytVideoToggleBtn, UiStyle.wrapLp(gap5, 0));
 
@@ -408,7 +409,7 @@ class MainYouTubeController {
         ytSyncBtn.setText(ytSyncing ? "…" : "↻");
         UiStyle.stylePill(activity, ytSyncBtn, ytSyncing, accent);
 
-        ytVideoToggleBtn.setText("🎬 Video");
+        ytVideoToggleBtn.setText(ys.videoOnly ? "🎬 Video" : "🎧 Mini");
         UiStyle.stylePill(activity, ytVideoToggleBtn, ys.videoOnly, accent);
         if (ytPlayerView != null) {
             ViewGroup.LayoutParams lp = ytPlayerView.getLayoutParams();

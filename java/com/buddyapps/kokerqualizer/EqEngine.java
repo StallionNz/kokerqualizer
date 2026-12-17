@@ -52,6 +52,8 @@ public class EqEngine {
     private boolean visualizerListening = false;
     /** Audit P2-5: capture is only allowed while the spectrum is on screen and the screen is on. */
     private volatile boolean vizPaused = false;
+    /** Keeps bass-energy capture alive while the beat-reactive 3D floating orb is visible. */
+    private volatile boolean orbBeatCaptureWanted = false;
 
     private String statusText = "Initializing...";
     private boolean engineActive = false;
@@ -94,8 +96,8 @@ public class EqEngine {
 
     public synchronized void setVisualizerListener(VisualizerListener l) {
         this.vizListener = l;
-        if (l != null) startVisualizerIfPermitted();
-        else stopVisualizer();
+        if (l != null && !vizPaused) startVisualizerIfPermitted();
+        else if (!orbBeatCaptureWanted) stopVisualizer();
     }
 
     /**
@@ -106,8 +108,18 @@ public class EqEngine {
     public synchronized void setVisualizerPaused(boolean paused) {
         if (vizPaused == paused) return;
         vizPaused = paused;
-        if (paused) stopVisualizer();
-        else if (vizListener != null) startVisualizerIfPermitted();
+        if (paused) {
+            if (!orbBeatCaptureWanted) stopVisualizer();
+        } else if (vizListener != null) {
+            startVisualizerIfPermitted();
+        }
+    }
+
+    public synchronized void setOrbBeatCaptureWanted(boolean wanted) {
+        if (orbBeatCaptureWanted == wanted) return;
+        orbBeatCaptureWanted = wanted;
+        if (wanted) startVisualizerIfPermitted();
+        else if (vizListener == null || vizPaused) stopVisualizer();
     }
 
     public boolean isVisualizerPaused() {
@@ -329,7 +341,7 @@ public class EqEngine {
         try { virtualizerFx = new Virtualizer(0, activeSessionId); } catch (Throwable t) { virtualizerFx = null; KokerLog.w(TAG, "Virtualizer unavailable", t); }
         reverbFx = null; // Lazily created only when acoustic reverb is actually enabled!
 
-        if (vizListener != null) startVisualizerIfPermitted();
+        if (vizListener != null || orbBeatCaptureWanted) startVisualizerIfPermitted();
     }
 
     private boolean initDynamicsProcessing(int sessionId, boolean subMode, int bandCount) {
@@ -698,7 +710,8 @@ public class EqEngine {
 
     public synchronized void startVisualizerIfPermitted() {
         if (visualizerListening && visualizer != null && visualizerSessionId == activeSessionId) return;
-        if (vizPaused || !isScreenInteractive()) return;
+        boolean wantCapture = (vizListener != null && !vizPaused) || orbBeatCaptureWanted;
+        if (!wantCapture || !isScreenInteractive()) return;
         if (appCtx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
             return;
@@ -819,6 +832,9 @@ public class EqEngine {
     public synchronized void stopVisualizer() {
         visualizerListening = false;
         visualizerSessionId = -1;
+        smoothBassEnergy = 0f;
+        smoothVuL = 0f;
+        smoothVuR = 0f;
         if (visualizer != null) {
             try { visualizer.setEnabled(false); } catch (Throwable ignored) {}
             try { visualizer.release(); } catch (Throwable ignored) {}

@@ -110,6 +110,7 @@ public class KokerUnitTests {
         runCase("MainActivity watches PLAY_AUDIO with a stable listener field", KokerUnitTests::playAudioWatcherLifecycle);
         runCase("SoundTestEngine handles focus loss and KokerStatus owns Toasts", KokerUnitTests::soundTestFocusAndToastHygiene);
         runCase("widgets, sleep timer and Car Mode avoid cross-thread races", KokerUnitTests::widgetAndBridgeSafety);
+        runCase("YouTube background playback, Video/Mini toggle and measurement focus", KokerUnitTests::backgroundPlaybackAndSystemGuards);
 
         System.out.println("KokerUnitTests: " + passed + " assertions passed, " + failed + " failed.");
         if (failed > 0) System.exit(1);
@@ -742,6 +743,25 @@ public class KokerUnitTests {
         check("Car Mode resolves RemoteBridge once via preferredBridge()",
                 car.contains("private YouTubePlayerView.RemoteBridge preferredBridge()")
                         && !car.contains("shouldControlInAppYouTube"));
+    }
+
+    // 30. Regression: Video/Mini pill toggles both ways, transient mic focus is requested,
+    //     orb beat capture stays wired when minimized, and bass energy resets on stop.
+    private static void backgroundPlaybackAndSystemGuards() throws Exception {
+        String ypv = readSource(new File("java/com/buddyapps/kokerqualizer/YouTubePlayerView.java"));
+        String myc = readSource(new File("java/com/buddyapps/kokerqualizer/MainYouTubeController.java"));
+        String mms = readSource(new File("java/com/buddyapps/kokerqualizer/MicMeasurementSession.java"));
+        String eqe = readSource(new File("java/com/buddyapps/kokerqualizer/EqEngine.java"));
+        check("Video pill toggles between Video and Mini instead of locking videoOnly=true",
+                myc.contains("boolean nextVideoOnly = !st.videoOnly;"));
+        check("MicMeasurementSession requests transient audio focus before playing pink noise",
+                mms.contains("AUDIOFOCUS_GAIN_TRANSIENT")
+                        && mms.contains("abandonAudioFocusRequest"));
+        check("EqEngine resets stale bass energy on stop and supports orb beat capture",
+                eqe.contains("setOrbBeatCaptureWanted(")
+                        && eqe.contains("smoothBassEnergy = 0f;"));
+        check("YouTubePlayerView abandons focus on permanent loss",
+                ypv.contains("abandonPlaybackAudioFocus()"));
     }
 
     private static List<String> readLines(File sourceFile) throws Exception {

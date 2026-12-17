@@ -4,7 +4,9 @@ import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
 import android.media.AudioFormat;
+import android.media.AudioManager;
 import android.media.AudioRecord;
 import android.media.AudioTrack;
 import android.media.MediaRecorder;
@@ -58,6 +60,7 @@ public final class MicMeasurementSession {
     private static final int PCM_RAIL = 32000;
 
     private final Context appCtx;
+    private final AudioManager audioManager;
     private final Handler main = new Handler(Looper.getMainLooper());
 
     private volatile boolean running = false;
@@ -69,6 +72,7 @@ public final class MicMeasurementSession {
 
     public MicMeasurementSession(Context ctx) {
         this.appCtx = ctx.getApplicationContext();
+        this.audioManager = (AudioManager) this.appCtx.getSystemService(Context.AUDIO_SERVICE);
     }
 
     public boolean isRunning() {
@@ -111,10 +115,32 @@ public final class MicMeasurementSession {
         Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
         AudioRecord record = null;
         AudioTrack track = null;
+        AudioFocusRequest focusRequest = null;
         Thread writer = null;
         try {
             // Inside the try so the finally block still clears running when stop() wins the race.
             if (cancelled) return;
+            AudioAttributes mediaAttrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build();
+            if (audioManager != null) {
+                focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                        .setAudioAttributes(mediaAttrs)
+                        .setAcceptsDelayedFocusGain(false)
+                        .setOnAudioFocusChangeListener(change -> {
+                            if (change == AudioManager.AUDIOFOCUS_LOSS
+                                    || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                                stop();
+                            }
+                        }, main)
+                        .build();
+                if (audioManager.requestAudioFocus(focusRequest)
+                        != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                    fail(ERROR_TRACK);
+                    return;
+                }
+            }
             int minRecord = AudioRecord.getMinBufferSize(
                     SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
             if (minRecord <= 0) {
@@ -247,6 +273,9 @@ public final class MicMeasurementSession {
             if (track != null) {
                 try { track.stop(); } catch (Throwable ignored) {}
                 try { track.release(); } catch (Throwable ignored) {}
+            }
+            if (audioManager != null && focusRequest != null) {
+                try { audioManager.abandonAudioFocusRequest(focusRequest); } catch (Throwable ignored) {}
             }
             synchronized (MicMeasurementSession.this) {
                 running = false;

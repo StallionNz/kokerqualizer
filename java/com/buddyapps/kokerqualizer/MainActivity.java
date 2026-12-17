@@ -333,6 +333,8 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
         }
         SleepTimerManager.get(this).setListener(() -> ytCtrl.refreshCard());
         registerPlayAudioWatcher();
+        EqStore.Settings snap = store.getSettingsSnapshot();
+        engine.setVisualizerPaused(snap.compactDeckMode || navCtrl.hasOpenPanel());
         vizCtrl.attach();
         refreshAllUi(false);
     }
@@ -344,7 +346,7 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
         stateRefreshHandler.removeCallbacks(playAudioCheckTask);
         stateRefreshPending = false;
         unregisterPlayAudioWatcher();
-        YouTubePlayerView.flushCookiesNow();
+        YouTubePlayerView.flushCookiesAsync();
         try { unregisterReceiver(stateReceiver); } catch (Throwable ignored) {}
         SleepTimerManager.get(this).setListener(null);
         engine.setStatusListener(null);
@@ -358,7 +360,7 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
     @Override
     protected void onStop() {
         super.onStop();
-        YouTubePlayerView.flushCookiesNow();
+        YouTubePlayerView.flushCookiesAsync();
     }
 
     @Override
@@ -417,7 +419,7 @@ public class MainActivity extends Activity implements DrawerPanels.Host {
             closePanel();
         } else {
             // Don't webView.goBack(): each song is its own page, so Back was starting the previous song.
-            YouTubePlayerView.flushCookiesNow();
+            YouTubePlayerView.flushCookiesAsync();
             moveTaskToBack(true);
         }
     }
