@@ -66,6 +66,16 @@ class MainUndoController {
         return !redoStack.isEmpty();
     }
 
+    /** Next undo snapshot, or null. Does not pop. */
+    EqStore.EqPreset peekUndo() {
+        return undoStack.isEmpty() ? null : undoStack.peek();
+    }
+
+    /** Next redo snapshot, or null. Does not pop. */
+    EqStore.EqPreset peekRedo() {
+        return redoStack.isEmpty() ? null : redoStack.peek();
+    }
+
     /** Move {@code current} onto the redo stack and return the state to restore, or null. */
     EqStore.EqPreset undo(EqStore.EqPreset current) {
         if (undoStack.isEmpty()) return null;

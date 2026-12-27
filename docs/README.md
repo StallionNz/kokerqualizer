@@ -31,6 +31,8 @@ in the [audit's additions section](AUDIT-2026-12-04.md#post-audit-additions), th
 | [PRIVACY.md](PRIVACY.md) | What does the app collect, store, and send? |
 | [ROADMAP.md](ROADMAP.md) | What shipped in each milestone, and what is planned beyond the audit? |
 | [AUDIT-2026-12-04.md](AUDIT-2026-12-04.md) | What was wrong on 2026-12-04, with evidence, and what changed since? |
+| [AUDIT-2026-12-05.md](AUDIT-2026-12-05.md) | Follow-up audit (session broadcasts, WebView intents/hosts, preset lock, backup errors, short mic reads, CI pinning) — all closed |
+| [AUDIT-2026-12-28.md](AUDIT-2026-12-28.md) | Full-repository v2.0.18 audit (110 findings across DSP, targetSdk 36, UI/a11y, sync, store, CI & docs) — all closed |
 
 ### Repository root and `.github/`
 

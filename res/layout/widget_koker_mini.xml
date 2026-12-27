@@ -6,7 +6,7 @@
     android:orientation="vertical"
     android:gravity="center"
     android:background="@drawable/widget_bg"
-    android:padding="4dp">
+    android:padding="2dp">
 
     <TextView
         android:id="@+id/mini_letter"
@@ -14,8 +14,10 @@
         android:layout_height="wrap_content"
         android:text="@string/widget_mini_letter"
         android:textColor="@color/koker_accent"
-        android:textSize="22sp"
-        android:textStyle="bold" />
+        android:textSize="18dp"
+        android:textStyle="bold"
+        android:maxLines="1"
+        android:includeFontPadding="false" />
 
     <TextView
         android:id="@+id/mini_state"
@@ -24,5 +26,9 @@
         android:text="@string/widget_mini_on"
         android:textColor="@color/koker_accent"
         android:textSize="12sp"
-        android:textStyle="bold" />
+        android:textStyle="bold"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:includeFontPadding="false"
+        android:paddingTop="1dp" />
 </LinearLayout>

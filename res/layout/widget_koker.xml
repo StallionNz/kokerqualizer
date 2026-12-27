@@ -5,7 +5,10 @@
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:background="@drawable/widget_bg"
-    android:padding="12dp"
+    android:paddingStart="10dp"
+    android:paddingEnd="10dp"
+    android:paddingTop="6dp"
+    android:paddingBottom="6dp"
     android:gravity="center_vertical">
 
     <LinearLayout
@@ -22,22 +25,23 @@
             android:text="@string/widget_title"
             android:textColor="@color/widget_title_text"
             android:textSize="11sp"
-            android:textStyle="bold" />
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:ellipsize="end" />
 
         <TextView
             android:id="@+id/widget_power"
             android:layout_width="wrap_content"
             android:layout_height="48dp"
+            android:minWidth="48dp"
             android:gravity="center"
             android:text="@string/widget_state_on"
             android:textColor="@color/koker_accent"
             android:textSize="12sp"
             android:textStyle="bold"
-            android:contentDescription="@string/widget_power_description"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:paddingTop="4dp"
-            android:paddingBottom="4dp" />
+            android:maxLines="1"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp" />
     </LinearLayout>
 
     <TextView
@@ -46,11 +50,12 @@
         android:layout_height="wrap_content"
         android:text="@string/widget_preset_fallback"
         android:textColor="@color/widget_body_text"
-        android:textSize="17sp"
+        android:textSize="16sp"
         android:textStyle="bold"
-        android:singleLine="true"
+        android:maxLines="1"
         android:ellipsize="end"
-        android:paddingTop="2dp"
+        android:includeFontPadding="false"
+        android:paddingTop="0dp"
         android:paddingBottom="4dp" />
 
     <LinearLayout
@@ -64,8 +69,16 @@
             android:layout_width="0dp"
             android:layout_height="48dp"
             android:layout_weight="1"
+            android:minWidth="0dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:paddingTop="0dp"
+            android:paddingBottom="0dp"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:textAllCaps="false"
             android:text="@string/widget_prev"
-            android:textSize="11sp"
+            android:textSize="12sp"
             android:textColor="@color/widget_body_text"
             android:background="#33FFFFFF" />
 
@@ -75,8 +88,16 @@
             android:layout_height="48dp"
             android:layout_weight="1"
             android:layout_marginStart="6dp"
+            android:minWidth="0dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:paddingTop="0dp"
+            android:paddingBottom="0dp"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:textAllCaps="false"
             android:text="@string/widget_next"
-            android:textSize="11sp"
+            android:textSize="12sp"
             android:textColor="@color/widget_body_text"
             android:background="#33FFFFFF" />
 
@@ -86,6 +107,13 @@
             android:layout_height="48dp"
             android:layout_weight="1"
             android:layout_marginStart="6dp"
+            android:minWidth="0dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:paddingTop="0dp"
+            android:paddingBottom="0dp"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:text="@string/widget_car"
             android:textSize="12sp"
             android:textStyle="bold"

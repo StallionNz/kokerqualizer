@@ -8,4 +8,10 @@
     -->
     <item name="koker_status_banner" type="id" />
     <item name="koker_status_hide" type="id" />
+    <item name="koker_inset_base_left" type="id" />
+    <item name="koker_inset_base_right" type="id" />
+    <item name="koker_popup_bass_seek" type="id" />
+    <item name="koker_popup_mbc_seek" type="id" />
+    <item name="koker_popup_preamp_seek" type="id" />
+    <item name="koker_popup_vol_seek" type="id" />
 </resources>

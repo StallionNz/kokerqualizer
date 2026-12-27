@@ -13,6 +13,7 @@ import org.xmlpull.v1.XmlPullParser;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.io.StringReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -29,6 +30,13 @@ public class YouTubePlaylistSync {
     public interface Callback {
         void onSuccess(String fetchedTitle, List<YouTubeStore.Track> tracks);
         /**
+         * @param fromRss true when the rows came from the 15-item RSS feed rather than the
+         *                playlist page. The default keeps older callers on {@link #onSuccess(String, List)}.
+         */
+        default void onSuccess(String fetchedTitle, List<YouTubeStore.Track> tracks, boolean fromRss) {
+            onSuccess(fetchedTitle, tracks);
+        }
+        /**
          * @param noTracks true when the playlist resolved to nothing (private, empty or not found),
          *                 false for a network or parse failure.
          * @param detail   the technical failure text, or null when there is none. The caller owns
@@ -38,6 +46,11 @@ public class YouTubePlaylistSync {
     }
 
     private static final Pattern LIST_PARAM = Pattern.compile("[?&]list=([A-Za-z0-9_-]{10,80})");
+    private static final Pattern INNERTUBE_KEY = Pattern.compile("\"(?:INNERTUBE_API_KEY|innertubeApiKey)\"\\s*:\\s*\"([^\"]+)\"");
+    private static final Pattern INNERTUBE_VERSION = Pattern.compile("\"(?:INNERTUBE_CLIENT_VERSION|innertubeContextClientVersion)\"\\s*:\\s*\"([^\"]+)\"");
+    private static final int MAX_CONTINUATION_PAGES = 10;
+    private static final String DESKTOP_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     private static final AtomicInteger SYNC_GEN = new AtomicInteger(0);
     private static volatile HttpURLConnection activeConnection;
 
@@ -75,59 +88,154 @@ public class YouTubePlaylistSync {
             try { previous.disconnect(); } catch (Throwable ignored) {}
         }
         final Handler main = new Handler(Looper.getMainLooper());
-        KokerWork.submit(() -> {
-            try {
-                SyncResult res = fetchViaHtml(playlistId);
-                if (res == null || res.tracks.isEmpty()) {
-                    res = fetchViaRss(playlistId);
+        final String playlistUrl = "https://www.youtube.com/playlist?list=" + Uri.encode(playlistId) + "&hl=en";
+        // CookieManager is main-thread only. Read the header here, then do the network off-thread.
+        main.post(() -> {
+            String cookies = null;
+            try { cookies = CookieManager.getInstance().getCookie(playlistUrl); }
+            catch (Throwable ignored) {}
+            final String cookieHeader = cookies;
+            KokerWork.submit(() -> {
+                try {
+                    SyncResult res = fetchViaHtml(playlistId, cookieHeader);
+                    if (res == null) {
+                        // HTML 200 with no ytInitialData. RSS is the fallback and is marked as such.
+                        res = fetchViaRss(playlistId, cookieHeader);
+                        if (res != null) res.fromRss = true;
+                    }
+                    if (gen != SYNC_GEN.get()) return; // Discard stale superseded sync
+                    if (res != null && !res.tracks.isEmpty()) {
+                        final SyncResult ok = res;
+                        main.post(() -> {
+                            if (gen == SYNC_GEN.get()) callback.onSuccess(ok.title, ok.tracks, ok.fromRss);
+                        });
+                    } else {
+                        main.post(() -> { if (gen == SYNC_GEN.get()) callback.onError(true, null); });
+                    }
+                } catch (Throwable t) {
+                    if (gen != SYNC_GEN.get()) return;
+                    final String detail = t.getMessage();
+                    main.post(() -> { if (gen == SYNC_GEN.get()) callback.onError(false, detail); });
                 }
-                if (gen != SYNC_GEN.get()) return; // Discard stale superseded sync
-                if (res != null && !res.tracks.isEmpty()) {
-                    final SyncResult ok = res;
-                    main.post(() -> { if (gen == SYNC_GEN.get()) callback.onSuccess(ok.title, ok.tracks); });
-                } else {
-                    main.post(() -> { if (gen == SYNC_GEN.get()) callback.onError(true, null); });
-                }
-            } catch (Throwable t) {
-                final String detail = t.getMessage();
-                main.post(() -> { if (gen == SYNC_GEN.get()) callback.onError(false, detail); });
-            }
+            });
         });
     }
 
     private static class SyncResult {
         String title;
+        boolean fromRss;
         List<YouTubeStore.Track> tracks = new ArrayList<>();
     }
 
-    private static SyncResult fetchViaHtml(String playlistId) {
-        try {
-            String url = "https://www.youtube.com/playlist?list=" + Uri.encode(playlistId) + "&hl=en";
-            String html = httpGet(url);
-            if (html == null || html.isEmpty()) return null;
+    /**
+     * Playlist page plus up to 10 continuation pages. Network and HTTP failures throw so the
+     * caller keeps the stored list. A 200 response with no ytInitialData returns null.
+     */
+    private static SyncResult fetchViaHtml(String playlistId, String cookies) throws Exception {
+        String url = "https://www.youtube.com/playlist?list=" + Uri.encode(playlistId) + "&hl=en";
+        String html = httpGet(url, cookies);
+        if (html == null || html.isEmpty()) return null;
 
-            String jsonStr = extractJsonAfterMarker(html, "var ytInitialData = ");
-            if (jsonStr == null) jsonStr = extractJsonAfterMarker(html, "window[\"ytInitialData\"] = ");
-            if (jsonStr == null) return null;
+        String jsonStr = extractJsonAfterMarker(html, "var ytInitialData = ");
+        if (jsonStr == null) jsonStr = extractJsonAfterMarker(html, "window[\"ytInitialData\"] = ");
+        if (jsonStr == null) return null;
 
-            JSONObject root = new JSONObject(jsonStr);
-            SyncResult res = new SyncResult();
+        JSONObject root = new JSONObject(jsonStr);
+        SyncResult res = new SyncResult();
 
-            JSONObject meta = root.optJSONObject("metadata");
-            if (meta != null) {
-                JSONObject pmr = meta.optJSONObject("playlistMetadataRenderer");
-                if (pmr != null) {
-                    String t = pmr.optString("title", "");
-                    if (!t.isEmpty() && !"null".equals(t)) res.title = t;
+        JSONObject meta = root.optJSONObject("metadata");
+        if (meta != null) {
+            JSONObject pmr = meta.optJSONObject("playlistMetadataRenderer");
+            if (pmr != null) {
+                String t = pmr.optString("title", "");
+                if (!t.isEmpty() && !"null".equals(t)) res.title = t;
+            }
+        }
+
+        Set<String> seen = new LinkedHashSet<>();
+        collectTracksRecursive(root, res.tracks, seen);
+        followContinuations(html, root, cookies, res, seen);
+        return res;
+    }
+
+    /**
+     * Best-effort youtubei browse pages. Missing API key keeps page 1. A failed POST throws
+     * so a partial continuation is not written over the saved playlist.
+     */
+    private static void followContinuations(String html, JSONObject root, String cookies,
+                                             SyncResult res, Set<String> seen) throws Exception {
+        String apiKey = firstGroup(INNERTUBE_KEY, html);
+        if (apiKey == null || apiKey.isEmpty()) return;
+        String clientVersion = firstGroup(INNERTUBE_VERSION, html);
+        if (clientVersion == null || clientVersion.isEmpty()) clientVersion = "2.20241201.01.00";
+        String token = findContinuationToken(root);
+        int pages = 1;
+        while (token != null && pages < MAX_CONTINUATION_PAGES) {
+            JSONObject body = new JSONObject();
+            JSONObject client = new JSONObject();
+            client.put("clientName", "WEB");
+            client.put("clientVersion", clientVersion);
+            JSONObject context = new JSONObject();
+            context.put("client", client);
+            body.put("context", context);
+            body.put("continuation", token);
+            String endpoint = "https://www.youtube.com/youtubei/v1/browse?key=" + Uri.encode(apiKey);
+            String page = httpPostJson(endpoint, body.toString(), cookies);
+            if (page == null || page.trim().isEmpty()) {
+                throw new java.io.IOException("empty continuation response");
+            }
+            JSONObject next = new JSONObject(page);
+            int before = res.tracks.size();
+            collectTracksRecursive(next, res.tracks, seen);
+            String nextToken = findContinuationToken(next);
+            if (nextToken == null || nextToken.equals(token) || res.tracks.size() == before) break;
+            token = nextToken;
+            pages++;
+        }
+    }
+
+    private static String firstGroup(Pattern pattern, String text) {
+        if (text == null) return null;
+        Matcher m = pattern.matcher(text);
+        return m.find() ? m.group(1) : null;
+    }
+
+    /** Playlist "load more" token. Walks the whole tree because track collectors return early. */
+    private static String findContinuationToken(Object node) {
+        if (node instanceof JSONObject) {
+            JSONObject obj = (JSONObject) node;
+            if (obj.has("continuationItemRenderer")) {
+                String token = tokenFromContinuation(obj.optJSONObject("continuationItemRenderer"));
+                if (token != null) return token;
+            }
+            JSONArray names = obj.names();
+            if (names != null) {
+                for (int i = 0; i < names.length(); i++) {
+                    String key = names.optString(i);
+                    if ("continuationItemRenderer".equals(key)) continue;
+                    String token = findContinuationToken(obj.opt(key));
+                    if (token != null) return token;
                 }
             }
-
-            Set<String> seen = new LinkedHashSet<>();
-            collectTracksRecursive(root, res.tracks, seen);
-            return res;
-        } catch (Throwable ignored) {
-            return null;
+        } else if (node instanceof JSONArray) {
+            JSONArray arr = (JSONArray) node;
+            for (int i = 0; i < arr.length(); i++) {
+                String token = findContinuationToken(arr.opt(i));
+                if (token != null) return token;
+            }
         }
+        return null;
+    }
+
+    private static String tokenFromContinuation(JSONObject node) {
+        if (node == null) return null;
+        JSONObject endpoint = node.optJSONObject("continuationEndpoint");
+        JSONObject cmd = endpoint != null ? endpoint.optJSONObject("continuationCommand") : null;
+        if (cmd == null) cmd = node.optJSONObject("continuationCommand");
+        if (cmd == null) return null;
+        String token = cmd.optString("token", "");
+        if (token.isEmpty() || "null".equals(token)) return null;
+        return token;
     }
 
     private static void collectTracksRecursive(Object node, List<YouTubeStore.Track> out, Set<String> seen) {
@@ -279,13 +387,13 @@ public class YouTubePlaylistSync {
         return null;
     }
 
-    private static SyncResult fetchViaRss(String playlistId) {
+    private static SyncResult fetchViaRss(String playlistId, String cookies) throws Exception {
+        String url = "https://www.youtube.com/feeds/videos.xml?playlist_id=" + Uri.encode(playlistId);
+        String xml = httpGet(url, cookies);
+        SyncResult res = new SyncResult();
+        if (xml == null || xml.isEmpty()) return res;
         try {
-            String url = "https://www.youtube.com/feeds/videos.xml?playlist_id=" + Uri.encode(playlistId);
-            String xml = httpGet(url);
-            if (xml == null || xml.isEmpty()) return null;
 
-            SyncResult res = new SyncResult();
             XmlPullParser p = Xml.newPullParser();
             p.setInput(new StringReader(xml));
             boolean inEntry = false;
@@ -319,12 +427,20 @@ public class YouTubePlaylistSync {
                 ev = p.next();
             }
             return res;
-        } catch (Throwable ignored) {
-            return null;
+        } catch (Exception parse) {
+            throw parse;
         }
     }
 
-    private static String httpGet(String urlStr) throws Exception {
+    private static String httpGet(String urlStr, String webCookies) throws Exception {
+        return httpExchange(urlStr, webCookies, null);
+    }
+
+    private static String httpPostJson(String urlStr, String json, String webCookies) throws Exception {
+        return httpExchange(urlStr, webCookies, json);
+    }
+
+    private static String httpExchange(String urlStr, String webCookies, String jsonBody) throws Exception {
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(urlStr).openConnection();
@@ -332,21 +448,28 @@ public class YouTubePlaylistSync {
             conn.setConnectTimeout(10000);
             conn.setReadTimeout(12000);
             // Desktop Chrome UA ensures clean unescaped JSON ytInitialData with up to 100 tracks!
-            conn.setRequestProperty("User-Agent",
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+            conn.setRequestProperty("User-Agent", DESKTOP_UA);
             conn.setRequestProperty("Accept-Language", "en-US,en;q=0.9");
-            // Reuse signed-in WebView cookies for this exact URL's host only, so a sync
-            // request never carries another site's session cookies (audit P1-4).
-            String webCookies = null;
-            try { webCookies = CookieManager.getInstance().getCookie(urlStr); }
-            catch (Throwable ignored) {}
+            // Cookies were read on the main thread. This worker must not call CookieManager.
             if (webCookies != null && !webCookies.trim().isEmpty()) {
                 conn.setRequestProperty("Cookie", webCookies + "; CONSENT=YES+cb");
             } else {
                 conn.setRequestProperty("Cookie", "CONSENT=YES+cb");
             }
+            if (jsonBody != null) {
+                conn.setRequestMethod("POST");
+                conn.setDoOutput(true);
+                conn.setRequestProperty("Content-Type", "application/json");
+                byte[] body = jsonBody.getBytes(StandardCharsets.UTF_8);
+                conn.setFixedLengthStreamingMode(body.length);
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(body);
+                }
+            }
             int code = conn.getResponseCode();
-            if (code < 200 || code >= 300) return null;
+            if (code < 200 || code >= 300) {
+                throw new java.io.IOException("HTTP " + code);
+            }
             try (InputStream is = conn.getInputStream();
                  BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
                 StringBuilder sb = new StringBuilder();

@@ -35,9 +35,41 @@ class AudioToolsPanels {
             "14 kHz • Air & Sparkle"
     };
 
+    private static MeasurementAnalyzer.Result cachedResult = null;
+    private static boolean cachedCutOnly = true;
+    private static boolean cachedFlatten = true;
+    private static int inProgressStage = MicMeasurementSession.STAGE_PLAYING;
+    private static int inProgressPct = 0;
+    private static MicMeasurementSession.Listener activeMeasureUi = null;
+
+    private static final MicMeasurementSession.Listener MEASURE_DISPATCHER =
+            new MicMeasurementSession.Listener() {
+                @Override public void onProgress(int percent, int stage) {
+                    inProgressPct = percent;
+                    inProgressStage = stage;
+                    MicMeasurementSession.Listener ui = activeMeasureUi;
+                    if (ui != null) ui.onProgress(percent, stage);
+                }
+
+                @Override public void onResult(MeasurementAnalyzer.Result result) {
+                    cachedResult = result;
+                    inProgressPct = 0;
+                    MicMeasurementSession.Listener ui = activeMeasureUi;
+                    if (ui != null) ui.onResult(result);
+                }
+
+                @Override public void onError(int code) {
+                    inProgressPct = 0;
+                    MicMeasurementSession.Listener ui = activeMeasureUi;
+                    if (ui != null) ui.onError(code);
+                }
+            };
+
     static View buildSoundTestPanel(Context ctx, DrawerPanels.Host host) {
-        EqStore.EqPreset active = EqStore.get(ctx).getActivePreset();
-        int accent = active != null ? active.accentColor : UiStyle.ACCENT_GREEN;
+        EqStore store = EqStore.get(ctx);
+        EqStore.Settings s = store.getSettingsSnapshot();
+        EqStore.EqPreset active = store.getActivePreset();
+        int accent = UiStyle.resolveAccent(s, active);
         SoundTestEngine ste = host.getSoundTestEngine();
 
         LinearLayout wrap = new LinearLayout(ctx);
@@ -237,6 +269,7 @@ class AudioToolsPanels {
             } else {
                 YouTubePlayerView.RemoteBridge yt = YouTubePlayerView.getActiveRemoteBridge();
                 if (yt != null && yt.isPlaying()) yt.togglePlayPause();
+                if (LocalMusicPlayer.get(ctx).isPlaying()) LocalMusicPlayer.get(ctx).pause();
                 if (ste.start()) {
                     DrawerPanels.stylePlayBtn(ctx, playBtn, true, accent);
                 }
@@ -261,8 +294,9 @@ class AudioToolsPanels {
      */
     static View buildMeasurementPanel(Context ctx, DrawerPanels.Host host) {
         EqStore store = EqStore.get(ctx);
+        EqStore.Settings s = store.getSettingsSnapshot();
         EqStore.EqPreset active = store.getActivePreset();
-        int accent = active != null ? active.accentColor : EqStore.DEFAULT_ACCENT;
+        int accent = UiStyle.resolveAccent(s, active);
 
         LinearLayout wrap = new LinearLayout(ctx);
         wrap.setOrientation(LinearLayout.VERTICAL);
@@ -290,18 +324,15 @@ class AudioToolsPanels {
         resultCard.setVisibility(View.GONE);
         resultCard.setPadding(0, UiStyle.dp(ctx, 14), 0, 0);
 
-        final MeasurementAnalyzer.Result[] lastResult = new MeasurementAnalyzer.Result[]{null};
-        final boolean[] cutOnly = new boolean[]{true};
-        final boolean[] flatten = new boolean[]{true};
-        DrawerPanels.addSettingSwitch(ctx, card, ctx.getString(R.string.measure_cut_only), true,
+        DrawerPanels.addSettingSwitch(ctx, card, ctx.getString(R.string.measure_cut_only), cachedCutOnly,
                 v -> {
-                    cutOnly[0] = v;
-                    if (lastResult[0] != null) {
-                        renderMeasurementResult(ctx, host, store, resultCard, lastResult[0], v, accent);
+                    cachedCutOnly = v;
+                    if (cachedResult != null) {
+                        renderMeasurementResult(ctx, host, store, resultCard, cachedResult, v, accent);
                     }
                 });
-        DrawerPanels.addSettingSwitch(ctx, card, ctx.getString(R.string.measure_flatten), true,
-                v -> flatten[0] = v);
+        DrawerPanels.addSettingSwitch(ctx, card, ctx.getString(R.string.measure_flatten), cachedFlatten,
+                v -> cachedFlatten = v);
 
         final ProgressBar progress = new ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);
@@ -343,7 +374,7 @@ class AudioToolsPanels {
         };
         render[0].run();
 
-        final MicMeasurementSession.Listener listener = new MicMeasurementSession.Listener() {
+        final MicMeasurementSession.Listener uiListener = new MicMeasurementSession.Listener() {
             @Override public void onProgress(int percent, int stage) {
                 running[0] = true;
                 progress.setVisibility(View.VISIBLE);
@@ -355,11 +386,10 @@ class AudioToolsPanels {
 
             @Override public void onResult(MeasurementAnalyzer.Result result) {
                 running[0] = false;
-                lastResult[0] = result;
                 progress.setVisibility(View.GONE);
                 status.setText(qualityText(ctx, result));
                 render[0].run();
-                renderMeasurementResult(ctx, host, store, resultCard, result, cutOnly[0], accent);
+                renderMeasurementResult(ctx, host, store, resultCard, result, cachedCutOnly, accent);
             }
 
             @Override public void onError(int code) {
@@ -369,12 +399,30 @@ class AudioToolsPanels {
                 render[0].run();
             }
         };
+        activeMeasureUi = uiListener;
+        wrap.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) { activeMeasureUi = uiListener; }
+            @Override public void onViewDetachedFromWindow(View v) {
+                if (activeMeasureUi == uiListener) activeMeasureUi = null;
+            }
+        });
+
+        if (running[0]) {
+            progress.setVisibility(View.VISIBLE);
+            progress.setProgress(inProgressPct);
+            status.setText(inProgressStage == MicMeasurementSession.STAGE_ANALYZING
+                    ? R.string.measure_analyzing : R.string.measure_measuring);
+        } else if (cachedResult != null) {
+            status.setText(qualityText(ctx, cachedResult));
+            renderMeasurementResult(ctx, host, store, resultCard, cachedResult, cachedCutOnly, accent);
+        }
 
         action.setOnClickListener(v -> {
             UiStyle.hapticTick(v, ctx);
             if (host.isMicMeasurementRunning()) {
                 host.stopMicMeasurement();
                 running[0] = false;
+                inProgressPct = 0;
                 progress.setVisibility(View.GONE);
                 status.setText(R.string.measure_ready);
                 render[0].run();
@@ -386,7 +434,9 @@ class AudioToolsPanels {
                 host.requestAudioPermission();
                 return;
             }
-            lastResult[0] = null;
+            cachedResult = null;
+            inProgressPct = 0;
+            inProgressStage = MicMeasurementSession.STAGE_PLAYING;
             resultCard.removeAllViews();
             resultCard.setVisibility(View.GONE);
             progress.setProgress(0);
@@ -394,10 +444,15 @@ class AudioToolsPanels {
             status.setText(R.string.measure_measuring);
             running[0] = true;
             render[0].run();
-            if (!host.startMicMeasurement(listener, flatten[0])) {
+            if (!host.startMicMeasurement(MEASURE_DISPATCHER, cachedFlatten)) {
                 running[0] = false;
                 progress.setVisibility(View.GONE);
-                status.setText(R.string.measure_permission_needed);
+                if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    status.setText(R.string.measure_permission_needed);
+                } else {
+                    status.setText("Previous measurement is still stopping — tap Start again");
+                }
                 render[0].run();
             }
         });
@@ -426,6 +481,16 @@ class AudioToolsPanels {
         if (!result.usable) {
             resultCard.addView(bodyText(ctx, ctx.getString(R.string.measure_quality_retry)));
             return;
+        }
+
+        final boolean isClipped = result.quality() == MeasurementAnalyzer.QUALITY_CLIPPED;
+        if (isClipped) {
+            TextView clipWarn = bodyText(ctx,
+                    "⚠ Microphone clipped during capture — lower speaker volume and re-measure for accurate results.");
+            clipWarn.setTextColor(0xFFFFB300);
+            clipWarn.setTypeface(null, android.graphics.Typeface.BOLD);
+            clipWarn.setPadding(0, 0, 0, UiStyle.dp(ctx, 8));
+            resultCard.addView(clipWarn);
         }
 
         TextView head = new TextView(ctx);
@@ -468,10 +533,7 @@ class AudioToolsPanels {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         rowLp.topMargin = UiStyle.dp(ctx, 10);
 
-        TextView apply = UiStyle.makePill(ctx, ctx.getString(R.string.measure_apply), true, accent);
-        apply.setTextSize(13.5f);
-        apply.setOnClickListener(v -> {
-            UiStyle.hapticTick(v, ctx);
+        final Runnable applyMeasuredPreset = () -> {
             String stamp = new SimpleDateFormat("HH:mm", Locale.US).format(new Date());
             EqStore.EqPreset preset = new EqStore.EqPreset();
             preset.id = "meas_" + UUID.randomUUID().toString().substring(0, 8);
@@ -492,16 +554,39 @@ class AudioToolsPanels {
                 preset.bands15[i] = roundHalf(MeasurementAnalyzer.gainsAt(
                         result.centersHz, gains, EqStore.PRO15_CENTERS[i]));
             }
+            float appliedPeakCut = 0f;
+            float appliedPeakBoost = 0f;
+            for (float g : gains) {
+                if (g < appliedPeakCut) appliedPeakCut = g;
+                if (g > appliedPeakBoost) appliedPeakBoost = g;
+            }
             EqStore.EqPreset before = store.getActivePreset();
             store.addOrUpdatePreset(preset);
             store.setActivePreset(preset.id);
             MeasurementHistory.record(ctx, preset.id, preset.name,
                     before != null ? before.id : null, cutOnly,
-                    result.peakCutDb(), result.peakBoostDb());
+                    appliedPeakCut, appliedPeakBoost);
+            cachedResult = null;
             EqEngine.get(ctx).setAbFlatCompare(false);
             EqService.startOrRefresh(ctx);
             KokerStatus.showLong(ctx, ctx.getString(R.string.measure_preset_created, preset.name));
             host.closePanel();
+        };
+
+        TextView apply = UiStyle.makePill(ctx, ctx.getString(R.string.measure_apply), true, accent);
+        apply.setTextSize(13.5f);
+        apply.setOnClickListener(v -> {
+            UiStyle.hapticTick(v, ctx);
+            if (isClipped) {
+                new AlertDialog.Builder(ctx)
+                        .setTitle("Clipped Measurement")
+                        .setMessage("The microphone clipped during this capture, which can skew upper frequencies. Apply this curve anyway?")
+                        .setPositiveButton(R.string.measure_apply, (d, w) -> applyMeasuredPreset.run())
+                        .setNegativeButton(R.string.dialog_cancel, null)
+                        .show();
+            } else {
+                applyMeasuredPreset.run();
+            }
         });
         row.addView(apply);
 
@@ -511,6 +596,7 @@ class AudioToolsPanels {
         discard.setTextSize(13.5f);
         discard.setOnClickListener(v -> {
             UiStyle.hapticTick(v, ctx);
+            cachedResult = null;
             resultCard.removeAllViews();
             resultCard.setVisibility(View.GONE);
             KokerStatus.show(ctx, R.string.measure_not_applied);
@@ -670,6 +756,8 @@ class AudioToolsPanels {
                 return ctx.getString(R.string.measure_err_recorder);
             case MicMeasurementSession.ERROR_TRACK:
                 return ctx.getString(R.string.measure_err_track);
+            case MicMeasurementSession.ERROR_FOCUS:
+                return "Audio focus was interrupted — tap Start to measure again";
             default:
                 return ctx.getString(R.string.measure_err_unknown);
         }
@@ -677,8 +765,9 @@ class AudioToolsPanels {
 
     static View buildCalibrationPanel(Context ctx, DrawerPanels.Host host, int[] stepRef, float[] offsetsRef) {
         EqStore store = EqStore.get(ctx);
+        EqStore.Settings s = store.getSettingsSnapshot();
         EqStore.EqPreset active = store.getActivePreset();
-        int accent = active != null ? active.accentColor : EqStore.DEFAULT_ACCENT;
+        int accent = UiStyle.resolveAccent(s, active);
         SoundTestEngine ste = host.getSoundTestEngine();
 
         int step = Math.max(0, Math.min(CAL_FREQS.length - 1, stepRef[0]));
@@ -732,6 +821,7 @@ class AudioToolsPanels {
             } else {
                 YouTubePlayerView.RemoteBridge yt = YouTubePlayerView.getActiveRemoteBridge();
                 if (yt != null && yt.isPlaying()) yt.togglePlayPause();
+                if (LocalMusicPlayer.get(ctx).isPlaying()) LocalMusicPlayer.get(ctx).pause();
                 ste.setMode(SoundTestEngine.MODE_SINE);
                 ste.setChannelMode(SoundTestEngine.CH_BOTH);
                 ste.setTargetFreqHz(hz);

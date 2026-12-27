@@ -13,7 +13,7 @@ Related: [Building](BUILDING.md) · [Architecture](ARCHITECTURE.md) · [Audit](A
 | | |
 |---|---|
 | Entry point | `tests/KokerUnitTests.java` — `public static void main(String[])` |
-| Support | `tests/android/util/Base64.java` — 23-line shim, see below |
+| Support | `tests/android/util/Base64.java` and `tests/org/json/*.java` — pure-JVM test shims, see below |
 | Framework | none — a `check(String name, boolean cond)` assertion helper plus a `runCase(...)` runner that isolates each case |
 | Exit status | `0` all passed, `1` if any assertion failed or a case threw — safe for CI |
 | Shipped in APK | no |
@@ -25,11 +25,13 @@ anything the case throws and keeps going, so one broken case cannot hide the res
 failed assertions print `FAIL: <name>` to stderr, and the run ends with
 `KokerUnitTests: N assertions passed, M failed.`
 
-**Why the Base64 shim exists:** `AutoEqCatalog` uses `android.util.Base64` for the `KOKER1:` share
-code. On a desktop JVM the class comes from `android.jar` as a stub that throws
-`RuntimeException("Stub!")`, so `tests/android/util/Base64.java` is compiled ahead of the platform jar
-and shadows it. Any new test that needs another `android.util` class will need the same treatment —
-which is a strong argument for keeping pure logic in classes that do not import `android.*`.
+**Why the Base64 and JSON shims exist:** `AutoEqCatalog` uses `android.util.Base64` for the `KOKER1:`
+share code, and `EqStore` uses `org.json.JSONObject` / `JSONArray` for backup and preset JSON. On a
+desktop JVM both packages come from `android.jar` as stubs that throw `RuntimeException("Stub!")`, so
+`tests/android/util/Base64.java` and `tests/org/json/{JSONException,JSONObject,JSONArray}.java` are
+compiled ahead of the platform jar and shadow them during CLI tests (none of `tests/` is shipped in
+the APK). Any new test that needs another `android.util` class will need the same treatment — which
+is a strong argument for keeping pure logic in classes that do not import `android.*`.
 
 ## Run it
 
@@ -48,7 +50,12 @@ javac --release 8 -classpath "$PLATFORM" -d build/test \
     java/com/buddyapps/kokerqualizer/YouTubeUrls.java \
     java/com/buddyapps/kokerqualizer/AudioSessionGate.java \
     java/com/buddyapps/kokerqualizer/KokerWork.java \
-    tests/android/util/Base64.java tests/KokerUnitTests.java
+    java/com/buddyapps/kokerqualizer/ShakeGestureController.java \
+    tests/android/util/Base64.java \
+    tests/org/json/JSONException.java \
+    tests/org/json/JSONObject.java \
+    tests/org/json/JSONArray.java \
+    tests/KokerUnitTests.java
 
 java -cp "build/test:$PLATFORM" com.buddyapps.kokerqualizer.KokerUnitTests
 echo "exit=$?"
@@ -81,6 +88,7 @@ plain JVM.
 | Auto-gain | `peakGainDb` and `autoGainCompDb` — threshold, 0.55 dB/dB slope, 12 dB cap, non-finite input |
 | Band mapping | `interpolateGainAt` / `resampleGains` — log-axis midpoint, endpoint clamping, monotonicity, empty and null layouts ([P2-7](AUDIT-2026-12-04.md#p2-7)) |
 | Measurement DSP | Impulse FFT flatness, tone peak bin, Hann normalisation, zero-padding, band response, normalisation, dip → boost, cut-only, trust window, deadband, ±6 dB cap, 6 dB boost budget, quality flags, log-axis gain mapping ([architecture](ARCHITECTURE.md#measurement-assistant)) |
+| Backup dry-run validation | `EqStore.validateBackupJson` — full v4 envelope, Downloads privacy backup (no `btRules`), single-preset and legacy bare `bands10` envelopes, empty/oversized (>2 MB), truncated/non-object/trailing JSON, foreign `app`, invalid/future `formatVersion`, wrong-type inner arrays/objects, and warnings for duplicate preset IDs, missing `activePresetId` and unknown fields |
 
 That list is the project's real safety net: it is why a preset cannot corrupt itself through a bad
 slider value, and why the curve a 5-band HAL receives is the same shape the deck draws.
@@ -92,8 +100,7 @@ Ranked by risk — these are the tests worth writing next:
 1. **`EqStore` persistence round-trip** — save → load → compare, and the migration path for
    `formatVersion` ([P2-2](AUDIT-2026-12-04.md#p2-2)). The store needs a `Context`, so this either
    needs a fake prefs layer or a pure serialise/deserialise entry point.
-2. **Import validation** — truncated JSON, missing envelope, duplicate-ID import
-   ([P2-2](AUDIT-2026-12-04.md#p2-2)).
+2. **`EqStore.importJson` live store mutation** — dry-run envelope/type/warning validation is covered via `EqStore.validateBackupJson`, while live `SharedPreferences` merge behaviour still awaits a fake prefs layer ([P2-2](AUDIT-2026-12-04.md#p2-2)).
 3. **Sleep timer** — deadline persistence and end-of-track re-arm
    ([P0-3](AUDIT-2026-12-04.md#p0-3)).
 4. **Intent handling** — extra validation in `BluetoothAndBootReceiver`
@@ -140,6 +147,35 @@ checklist referenced from the PR template.
 | Mic measurement | Six seconds of pink noise on speakers; a usable result shows per-band cuts; the previous preset is restored on stop and on leaving the panel; the new preset is not applied over the old one |
 | Measurement history | Create two measured presets; both appear newest-first with time and cut/boost summary; **Load** activates one; **A/B** activates it and taps compare against the earlier preset; deleting a row keeps the preset; rename a measured preset and its row shows the new name; delete a measured preset and its row disappears (and an A/B row pointing at it falls back to flat) |
 | Status banner | Copy a preset, queue a track and set a sleep timer in quick succession: one banner replaces the previous message, TalkBack announces it, tapping dismisses it, and nothing stacks at the bottom of the screen |
+
+<a id="audio-focus-regression-matrix"></a>
+## Audio/Focus regression matrix
+
+Audio routing and audio focus are the easiest things to break without a crash. Work through this
+matrix after any change to `EqEngine`, `EqService`, `MicMeasurementSession`, `SoundTestEngine`,
+`YouTubePlayerView` or the Health Check. Every row is a manual check on a real device; watch the
+**Audio Health Check** panel while you do it, since its read-only rows report the live state.
+
+| # | Setup | Action | What to confirm |
+|---|---|---|---|
+| 1 | EQ on, playing music on speaker | Open Audio Health Check | **DSP Hook Mode & Audio Session** shows the configured hook and the same session id the player uses; **Live Audio Capture** matches what you can see (bars/glow moving means "Capturing"). |
+| 2 | Music playing | Connect Bluetooth, then disconnect | The DSP row's **Output** label follows the device; no double service start; music returns to the speaker after disconnect. |
+| 3 | Settings → hook mode | Switch between Global, Session and Dual | **DSP Hook Mode** label changes on the next Health Check refresh; audio keeps playing; no forced engine re-init loop. |
+| 4 | Orb glow on, mic granted | Lock the screen, then unlock | While locked, **Live Audio Capture** is either "Idle" or "paused". After unlock it returns to "Capturing" without a permission prompt. |
+| 5 | Mic permission denied | Reopen Health Check | **Live Audio Capture** warns instead of claiming capture; **Song Skip** and mic rows show their own independent status; granting permission changes only the capture rows. |
+| 6 | No playlist synced this install | Open Health Check | **YouTube Playlist Sync** says "No playlist sync attempted this session" with no error badge. |
+| 7 | YouTube tab, sync a playlist | Sync while online, then offline; sync a private/empty playlist | Row shows "Last sync OK — N track(s)", then "Last sync failed..." when offline, and "found no tracks" for private/empty. No toast is duplicated on a failed sync. |
+| 8 | Mic measurement | Start a run, watch Health Check, then let it finish and stop it early a second time | Row shows "Running — mic capture + pink-noise stimulus" while active, then "Idle" afterwards. Audio focus is abandoned: another app can play immediately after the run. |
+| 9 | Mic measurement + incoming call | Start a run, let a call take focus | Measurement stops on focus loss, EQ state is restored, row returns to "Idle"; no stuck pink noise after the call. |
+| 10 | Sound test + other app | Start a sound test, launch another music app | Sound test stops on focus loss and does not fight the other app; no AudioTrack leak on repeated start/stop. |
+| 11 | PLAY_AUDIO app-op blocked | Force-stop from a locked-down setup, reopen Health Check | **Android Audio Output** stays amber/known-blocked and does not show a green check; the read-only rows never claim a permission was granted. |
+| 12 | Recoverable errors | Trigger a swallowed failure (e.g. deny mic then enable glow), reopen Health Check | **Recoverable Engine Errors** counts it and shows a bounded last summary; **Clear Log** resets to "None this session" and does not touch audio state. |
+| 13 | Deck with a playing in-app YouTube track | Tap CAR in the deck bottom bar | The deck track keeps playing in Car Mode (now-playing strip shows the track and the play/pause state follows the deck player); returning to the deck keeps playback. |
+
+Rows 1–7 and 11–13 are read-only: a failing row must never "fix" itself by changing routing, DSP,
+permissions or focus. Rows 8–10 are the focus hand-off cases where a leaked `AudioFocusRequest` or a
+missed `abandonAudioFocusRequest` shows up as audio that keeps playing after the app should have
+yielded.
 
 ## See also
 

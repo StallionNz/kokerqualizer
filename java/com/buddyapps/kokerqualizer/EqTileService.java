@@ -38,7 +38,15 @@ public class EqTileService extends TileService {
         tile.setState(on ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
         tile.setLabel("Kokerqualizer");
         if (Build.VERSION.SDK_INT >= 29) {
-            tile.setSubtitle(on ? (p != null ? p.name : "Active") : "Off");
+            String subtitle;
+            if (!on) {
+                subtitle = "Off";
+            } else if (!EqEngine.get(this).isEngineActive()) {
+                subtitle = EqEngine.get(this).getStatusText();
+            } else {
+                subtitle = p != null ? p.name : "Active";
+            }
+            tile.setSubtitle(subtitle);
         }
         tile.updateTile();
     }

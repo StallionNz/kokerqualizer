@@ -2,12 +2,13 @@ package com.buddyapps.kokerqualizer;
 
 import android.util.Base64;
 
+import org.json.JSONObject;
+
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -52,7 +53,7 @@ public class AutoEqCatalog {
             p.name = name;
             p.accentColor = EqStore.DEFAULT_ACCENT;
             p.builtIn = false;
-            p.favorite = true;
+            p.favorite = false;
             p.pinnedCar = "Car".equals(category);
             p.bands10 = Arrays.copyOf(bands10, 10);
             p.bands15 = EqStore.resample10To15(p.bands10);
@@ -127,47 +128,58 @@ public class AutoEqCatalog {
     }
 
     /**
-     * Encodes a preset into a compact 1-line copy-paste code: KOKER1:<base64>
+     * Encodes a preset into a compact 1-line copy-paste code: KOKER1: followed by base64 JSON.
+     * The prefix stays KOKER1 so existing clients and tests keep matching. The payload is
+     * Base64(JSON) and includes the v2.0.18 fields (15-band, parametric, spatial, crossover).
      */
     public static String encodeShareCode(EqStore.EqPreset p) {
         if (p == null) return "";
-        StringBuilder sb = new StringBuilder();
-        sb.append(p.name.replace("|", " ")).append('|');
-        for (int i = 0; i < 10; i++) {
-            if (i > 0) sb.append(',');
-            sb.append(String.format(Locale.US, "%.1f", p.bands10[i]));
-        }
-        sb.append('|')
-                .append(Math.round(p.bassBoost)).append(',')
-                .append(p.bassStyle).append(',')
-                .append(Math.round(p.punchMbc)).append(',')
-                .append(String.format(Locale.US, "%.1f", p.preampDb)).append(',')
-                .append(Math.round(p.limiter)).append(',')
-                .append(Math.round(p.virtualizer)).append(',')
-                .append(p.reverbMode).append(',')
-                .append(p.carSubMode ? 1 : 0).append(',')
-                .append(p.subSonicFilter ? 1 : 0).append(',')
-                .append(p.analogWarmth ? 1 : 0).append(',')
-                .append(p.crossfeed ? 1 : 0).append(',')
-                .append(p.nightWhisper ? 1 : 0).append(',')
-                .append(p.limiterCeilingMode).append(',')
-                .append(String.format(Locale.US, "%.1f", p.bassTiltDb)).append(',')
-                .append(String.format(Locale.US, "%.1f", p.trebleTiltDb));
-        byte[] raw = sb.toString().getBytes(StandardCharsets.UTF_8);
+        byte[] raw = p.toJson().toString().getBytes(StandardCharsets.UTF_8);
         return "KOKER1:" + Base64.encodeToString(raw, Base64.NO_WRAP | Base64.URL_SAFE);
     }
 
     /**
-     * Decodes a KOKER1:<base64> share code back into a full EqPreset.
+     * Decodes a KOKER1: or KOKER2: share code. JSON payloads carry the full preset;
+     * older pipe-delimited KOKER1 payloads still decode.
      */
     public static EqStore.EqPreset decodeShareCode(String code) throws Exception {
         if (code == null) throw new IllegalArgumentException("Empty code");
         String trimmed = code.trim();
-        int idx = trimmed.indexOf("KOKER1:");
+        int idx1 = trimmed.indexOf("KOKER1:");
+        int idx2 = trimmed.indexOf("KOKER2:");
+        int idx;
+        if (idx1 < 0) idx = idx2;
+        else if (idx2 < 0) idx = idx1;
+        else idx = Math.min(idx1, idx2);
         if (idx < 0) throw new IllegalArgumentException("Missing KOKER1: prefix");
         String b64 = trimmed.substring(idx + 7).split("\\s+")[0];
-        if (b64.isEmpty() || b64.length() > 4096) throw new IllegalArgumentException("Invalid share code length");
-        String decoded = new String(Base64.decode(b64, Base64.URL_SAFE), StandardCharsets.UTF_8);
+        if (b64.isEmpty() || b64.length() > 8192) throw new IllegalArgumentException("Invalid share code length");
+        String decoded = new String(Base64.decode(b64, Base64.URL_SAFE), StandardCharsets.UTF_8).trim();
+        if (decoded.startsWith("{")) {
+            try {
+                return presetFromShareJson(new JSONObject(decoded));
+            } catch (Exception jsonFail) {
+                // Not JSON after all — try the legacy pipe payload.
+            }
+        }
+        return presetFromPipePayload(decoded);
+    }
+
+    private static EqStore.EqPreset presetFromShareJson(JSONObject o) {
+        EqStore.EqPreset p = EqStore.EqPreset.fromJson(o);
+        p.id = "shr_" + UUID.randomUUID().toString().substring(0, 8);
+        p.builtIn = false;
+        if (p.tags == null || p.tags.isEmpty()) p.tags = "#Shared";
+        String cleanName = p.name == null ? "" : p.name.replaceAll("[\\r\\n\\t]+", " ").trim();
+        p.name = cleanName.isEmpty() ? "Shared Preset" : cleanName;
+        // fromJson derives crossfeed from amount, which drops a legacy "on" toggle stored at 0%.
+        if (o.optBoolean("crossfeed", false) && p.crossfeedAmount <= 0.5f) {
+            p.crossfeed = true;
+        }
+        return p;
+    }
+
+    private static EqStore.EqPreset presetFromPipePayload(String decoded) throws Exception {
         String[] parts = decoded.split("\\|");
         if (parts.length < 3) throw new IllegalArgumentException("Corrupt share code");
 

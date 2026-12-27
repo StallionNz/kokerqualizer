@@ -4,14 +4,15 @@ A standalone, zero-bloat Android graphic equalizer, mastering DSP deck, floating
 
 ## Project status
 
-All 40 findings from the [2026-12-04 audit](docs/AUDIT-2026-12-04.md) are closed and every milestone in
-the [roadmap](docs/ROADMAP.md) is done. One finding is **deliberately partial**: P2-1 records
-recoverable failures in the engine, store, sleep timer and Health Check, while a few UI-layer catches
-stay silent on purpose. `MainActivity` finished at 626 lines with ten controllers, and the drawer's
-`DrawerPanels.Host` callback surface stays in the activity by design.
+All findings from the [2026-12-04](docs/AUDIT-2026-12-04.md), [2026-12-05](docs/AUDIT-2026-12-05.md),
+and [2026-12-28](docs/AUDIT-2026-12-28.md) repository audits are closed and every milestone in
+the [roadmap](docs/ROADMAP.md) is done. Recoverable failures in the engine, service, store, sleep
+timer, overlays and Health Check report through `KokerLog`. `MainActivity` acts as the deck
+composition root across dedicated controllers, and the drawer's `DrawerPanels.Host` callback surface
+stays in the activity by design.
 
-The [release notes](docs/RELEASE-2.0.3.md) cover what this build changes, how to install or upgrade,
-and what has not been verified yet.
+See [CHANGELOG.md](CHANGELOG.md) for current 2.0.18 release notes and [docs/RELEASE-2.0.3.md](docs/RELEASE-2.0.3.md)
+for baseline upgrade notes.
 
 ## Features
 
@@ -44,7 +45,7 @@ and what has not been verified yet.
 
 ## Installation (Standalone APK)
 
-1. Download `kokerqualizer-v2.0.3.apk` from the [GitHub Releases](https://github.com/StallionNz/kokerqualizer/releases) page.
+1. Download `kokerqualizer-2.0.18.apk` (or the latest `kokerqualizer-<version>.apk`) from the [GitHub Releases](https://github.com/StallionNz/kokerqualizer/releases) page.
 2. Open the APK on any Android 9+ device and allow installation from your browser or file manager if prompted.
 3. Verify the APK integrity against `SHA256SUMS.txt` attached to the release.
 4. *(Samsung tip)* Turn off Samsung's built-in **Dolby Atmos / Equalizer** in Android Sound settings if it competes with Kokerqualizer, and open **Audio Health Check** inside the app to enable optional permissions (Mic for live visualizer, Bluetooth for car auto-start, Appear on top for the 3D orb, Notification access for song skip).
@@ -80,7 +81,7 @@ through 16.
 <!-- versions:start -->
 | | |
 |---|---|
-| Version | 2.0.17 (`versionCode` 48) |
+| Version | 2.0.18 (`versionCode` 72) |
 | Min SDK | 28 |
 | Target SDK | 36 |
 | Compile SDK | 36 |
@@ -99,7 +100,7 @@ export ANDROID_HOME=$HOME/android-sdk
 # Project layout:
 #   AndroidManifest.xml
 #   app.properties                                  ← versionCode / versionName / minSdk / targetSdk / compileSdk
-#   java/com/buddyapps/kokerqualizer/*.java         ← 52 files, no third-party dependencies
+#   java/com/buddyapps/kokerqualizer/*.java         ← 60 files, no third-party dependencies
 #   res/...                                         ← layouts, drawables, values (strings/colors/theme)
 #   tests/KokerUnitTests.java                       ← plain-Java harness, not shipped
 ```
@@ -120,7 +121,9 @@ claim traces back to the [2026-12-04 repository audit](docs/AUDIT-2026-12-04.md)
 | [docs/TESTING.md](docs/TESTING.md) | What the harness covers, how to run it, what is untested, manual test matrix |
 | [docs/PRIVACY.md](docs/PRIVACY.md) | Exactly what is stored, captured and sent — and what can be turned off |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Milestones derived from the audit — all complete |
-| [docs/AUDIT-2026-12-04.md](docs/AUDIT-2026-12-04.md) | 40 prioritised findings (P0–P5), all closed, with evidence and what changed (P2-1 partial by design) |
+| [docs/AUDIT-2026-12-04.md](docs/AUDIT-2026-12-04.md) | 40 prioritised findings (P0–P5), all closed, with evidence and what changed |
+| [docs/AUDIT-2026-12-05.md](docs/AUDIT-2026-12-05.md) | Follow-up security, preset-lock, backup and measurement audit — all closed |
+| [docs/AUDIT-2026-12-28.md](docs/AUDIT-2026-12-28.md) | Full-repository v2.0.18 audit (110 findings across DSP, targetSdk 36, UI/a11y, sync, store, CI & docs) — all closed |
 
 ## Contributing & Security
 

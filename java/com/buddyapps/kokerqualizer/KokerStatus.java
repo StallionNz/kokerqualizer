@@ -107,6 +107,8 @@ public final class KokerStatus {
         final Runnable hideTask = hideTaskHolder[0];
         banner.setTag(KEY_HIDE, hideTask);
 
+        banner.setBackground(UiStyle.roundRect(UiStyle.SURFACE_CARD, UiStyle.ACCENT_GREEN,
+                UiStyle.dp(activity, 1.2f), UiStyle.dp(activity, 16)));
         banner.setText(message);
         banner.setVisibility(View.VISIBLE);
         banner.setAlpha(0f);

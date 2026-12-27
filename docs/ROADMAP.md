@@ -5,8 +5,8 @@ item below is a link to the finding that justifies it — nothing here is invent
 
 | | |
 |---|---|
-| Current release | 2.0.14 (`versionCode` 45) |
-| Basis | 40 audit findings, 2026-12-04 |
+| Current release | 2.0.18 (`versionCode` 72) |
+| Basis | 40 audit findings (2026-12-04), 7 follow-up findings (2026-12-05), and 110 v2.0.18 findings (2026-12-28) |
 | Dates | Deliberately none. Milestones are ordered, not scheduled |
 
 Related: [Audit](AUDIT-2026-12-04.md) · [Architecture](ARCHITECTURE.md) · [Building](BUILDING.md) · [Testing](TESTING.md) · [CHANGELOG](../CHANGELOG.md)

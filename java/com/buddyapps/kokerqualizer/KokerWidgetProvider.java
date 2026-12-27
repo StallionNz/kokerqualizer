@@ -72,23 +72,31 @@ public class KokerWidgetProvider extends AppWidgetProvider {
 
     private static void updateSingle(Context ctx, AppWidgetManager mgr, int widgetId, boolean force) {
         EqStore store = EqStore.get(ctx);
-        boolean on = store.getSettings().eqEnabled;
+        EqStore.Settings s = store.getSettings();
+        boolean on = s.eqEnabled;
+        UiStyle.applyTheme(s.appTheme);
         EqStore.EqPreset p = store.getActivePreset();
-        int accent = p != null ? p.accentColor : UiStyle.ACCENT_GREEN;
+        int accent = UiStyle.resolveAccent(s, p);
         String presetName = p != null && p.name != null && !p.name.isEmpty()
                 ? p.name
                 : ctx.getString(R.string.widget_preset_fallback);
 
         // Only re-inflate and push the remote view when something it shows changed.
-        String signature = on + "|" + presetName + "|" + accent;
-        String prev = LAST_STATE.put(widgetId, signature);
+        String signature = s.appTheme + "|" + on + "|" + presetName + "|" + accent;
+        String prev = LAST_STATE.get(widgetId);
         if (!force && signature.equals(prev)) return;
 
         RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_koker);
         rv.setTextViewText(R.id.widget_preset, presetName);
         rv.setTextViewText(R.id.widget_power,
                 ctx.getString(on ? R.string.widget_state_on : R.string.widget_state_off));
-        rv.setTextColor(R.id.widget_power, on ? accent : 0xFF64748B);
+        rv.setTextColor(R.id.widget_power, on ? accent : 0xFF94A3B8);
+        rv.setContentDescription(R.id.widget_power, on
+                ? "Equalizer on, " + presetName
+                : "Equalizer off");
+        rv.setContentDescription(R.id.widget_prev, "Previous preset");
+        rv.setContentDescription(R.id.widget_next, "Next preset");
+        rv.setContentDescription(R.id.widget_car, "Open Car Mode");
 
         Intent openMain = new Intent(ctx, MainActivity.class);
         openMain.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -106,7 +114,12 @@ public class KokerWidgetProvider extends AppWidgetProvider {
         rv.setOnClickPendingIntent(R.id.widget_prev, broadcastPi(ctx, ACTION_PREV, 14));
         rv.setOnClickPendingIntent(R.id.widget_next, broadcastPi(ctx, ACTION_NEXT, 15));
 
-        mgr.updateAppWidget(widgetId, rv);
+        try {
+            mgr.updateAppWidget(widgetId, rv);
+            LAST_STATE.put(widgetId, signature);
+        } catch (Throwable t) {
+            KokerLog.w("KokerWidget", "widget update failed", t);
+        }
     }
 
     private static PendingIntent broadcastPi(Context ctx, String action, int req) {

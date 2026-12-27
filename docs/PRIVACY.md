@@ -30,6 +30,7 @@ debug build). `android:allowBackup="false"` means it is **not** included in clou
 | Bluetooth device rules | `kokerqualizer_prefs` → `bt_rules_json` | Auto-start per car/stereo |
 | Per-app preset rules | `kokerqualizer_prefs` → `app_rules_json` | Switch presets per music app |
 | YouTube playlists, playback state, history, queue | `kokerqualizer_yt_prefs` → `*_json` | Resume and recent tracks |
+| Offline music folder URI, playback preferences | `kokerqualizer_local_prefs` → `folder_uri`, `last_track_uri`, `shuffle`, `repeat_one` | Remember the folder you picked via Android's Storage Access Framework (read-only, zero storage permissions) |
 | Widget authentication token | `koker_widget_auth_prefs` → `token` | Proves widget broadcasts came from this app ([WidgetActionAuth](../java/com/buddyapps/kokerqualizer/WidgetActionAuth.java)) |
 | Measurement history | `kokerqualizer_measure_prefs` → `history_json` | Last five applied measurements: preset id/name, the preset active before measuring, cut/boost summary and time. No audio. Rows are reconciled with the preset library when shown, so a rename is picked up and a deleted preset's row is removed ([MeasurementHistory](../java/com/buddyapps/kokerqualizer/MeasurementHistory.java)) |
 
@@ -66,9 +67,10 @@ described in [Architecture](ARCHITECTURE.md#measurement-assistant). The measurem
 `onPause`, on leaving the panel and on `onDestroy`, and the previous EQ on/off state is restored.
 
 The permission is optional: decline it and the app works, the visualisers stay flat and the
-measurement panel explains what it needs. See [audit P2-5](AUDIT-2026-12-04.md#p2-5) — capture
-currently keeps running when nothing is watching, which is a battery issue rather than a privacy
-one.
+measurement panel explains what it needs. Capture is paused while the spectrum is hidden and
+never started while the screen is off; a default-off **Low power: reduce visuals while screen is
+off/hidden** setting also stops a running capture when the screen turns off and resumes it when
+the screen returns.
 
 ## Network
 
@@ -106,9 +108,14 @@ every page load, after [audit P1-4](AUDIT-2026-12-04.md#p1-4).
 | Display over other apps | Floating 3D orb | Yes |
 | Ignore battery optimizations | Keep DSP alive in the background | Yes |
 | Boot completed | Restore the effect after reboot | Yes — no automation set, no action |
+| Proximity sensor | Hand-wave track skip & cover-and-hold play/pause | Yes — off by default, no permission needed |
+| Accelerometer | Shake phone to skip to next track | Yes — off by default, no permission needed |
 
-Location is the one worth calling out: it is used for speed only, never stored, never sent anywhere,
+Location is the one worth calling out: it is used for speed only (GPS Highway Boost and Speed-sensitive EQ), never stored, never sent anywhere,
 and only while Car Mode is open ([`CarExtrasHelper`](../java/com/buddyapps/kokerqualizer/CarExtrasHelper.java)).
+
+The hand-wave and shake gestures read only local proximity/accelerometer events while Kokerqualizer
+or Car Mode is on screen; no sensor data is stored or sent.
 
 ## Exports and sharing
 

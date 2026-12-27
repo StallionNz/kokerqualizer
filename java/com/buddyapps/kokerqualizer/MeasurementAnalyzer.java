@@ -345,8 +345,12 @@ public final class MeasurementAnalyzer {
         float cap = isFinite(maxBandDb) ? Math.max(0f, maxBandDb) : MAX_BAND_DB;
         float budget = isFinite(maxTotalBoostDb) ? Math.max(0f, maxTotalBoostDb) : MAX_TOTAL_BOOST_DB;
 
+        boolean[] trusted = new boolean[n];
         float[] raw = new float[n];
         for (int i = 0; i < n; i++) {
+            float c = centersHz[i];
+            trusted[i] = isFinite(c) && c >= LOW_TRUST_HZ && c <= HIGH_TRUST_HZ;
+            if (!trusted[i]) continue;
             float m = measuredDb[i];
             if (!isFinite(m)) continue;
             float g = -m;
@@ -355,17 +359,29 @@ public final class MeasurementAnalyzer {
         }
 
         // One-third-octave bands are already smoothed by nature; this 3-tap pass stops a single
-        // narrow microphone artefact from becoming a tone control all of its own.
+        // narrow microphone artefact from becoming a tone control all of its own. Only trusted
+        // neighbours contribute so untrusted roll-off at 31 Hz / 16 kHz never leaks inward.
         for (int i = 0; i < n; i++) {
-            float prev = raw[Math.max(0, i - 1)];
-            float next = raw[Math.min(n - 1, i + 1)];
-            out[i] = 0.25f * prev + 0.5f * raw[i] + 0.25f * next;
+            if (!trusted[i]) {
+                out[i] = 0f;
+                continue;
+            }
+            float wSum = 0.5f;
+            float vSum = 0.5f * raw[i];
+            if (i > 0 && trusted[i - 1]) {
+                wSum += 0.25f;
+                vSum += 0.25f * raw[i - 1];
+            }
+            if (i < n - 1 && trusted[i + 1]) {
+                wSum += 0.25f;
+                vSum += 0.25f * raw[i + 1];
+            }
+            out[i] = vSum / wSum;
         }
 
         float boostSum = 0f;
         for (int i = 0; i < n; i++) {
-            float c = centersHz[i];
-            if (!isFinite(c) || c < LOW_TRUST_HZ || c > HIGH_TRUST_HZ) {
+            if (!trusted[i]) {
                 out[i] = 0f;
                 continue;
             }
@@ -453,19 +469,23 @@ public final class MeasurementAnalyzer {
         if (spec == null || !(centerHz > 0f) || sampleRate <= 0 || fftSize < 4) return 0;
         double lo = centerHz * 0.8908987; // 2^(-1/6)
         double hi = centerHz * 1.1224620; // 2^(+1/6)
-        int b0 = (int) Math.floor(lo * fftSize / sampleRate);
-        int b1 = (int) Math.ceil(hi * fftSize / sampleRate);
-        b0 = Math.max(0, Math.min(maxBin, b0));
-        b1 = Math.max(0, Math.min(maxBin, b1));
-        if (b1 < b0) b1 = b0;
+        double loBin = Math.max(0.0, lo * fftSize / sampleRate);
+        double hiBin = Math.min((double) maxBin, hi * fftSize / sampleRate);
+        if (hiBin <= loBin) {
+            int b = Math.max(0, Math.min(maxBin, (int) Math.round(loBin)));
+            float p = spec[b];
+            return (isFinite(p) && p > 0f) ? p : 0;
+        }
+        int b0 = Math.max(0, (int) Math.floor(loBin - 0.5));
+        int b1 = Math.min(maxBin, (int) Math.ceil(hiBin + 0.5));
         double sum = 0;
-        int count = 0;
         for (int b = b0; b <= b1; b++) {
+            double overlap = Math.min(hiBin, b + 0.5) - Math.max(loBin, b - 0.5);
+            if (overlap <= 0.0) continue;
             float p = spec[b];
             if (!isFinite(p) || p < 0f) p = 0f;
-            sum += p;
-            count++;
+            sum += p * overlap;
         }
-        return count == 0 ? 0 : sum / count;
+        return sum;
     }
 }

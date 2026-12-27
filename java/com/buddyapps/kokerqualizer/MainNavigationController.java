@@ -12,11 +12,16 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Owns the slide-out navigation drawer and full-screen sub-panel overlay
  * (Presets, Auto-EQ, Calibration, Measurement, YouTube, Devices, Sound Test, Health, Settings).
  */
 class MainNavigationController {
+    private static final String TAG = "MainNavigation";
+
     static final int PANEL_NONE = 0;
     static final int PANEL_PRESETS = 1;
     static final int PANEL_BT = 2;
@@ -27,6 +32,7 @@ class MainNavigationController {
     static final int PANEL_CALIBRATE = 7;
     static final int PANEL_AUTOEQ = 8;
     static final int PANEL_MEASURE = 9;
+    static final int PANEL_LOCAL = 10;
 
     interface Callbacks {
         void onToggleFloatingBubble();
@@ -43,8 +49,12 @@ class MainNavigationController {
 
     private FrameLayout drawerScrim;
     private LinearLayout drawerSheet;
+    private TextView drawerBrandTv;
+    private TextView drawerSubTv;
+    private final List<TextView> drawerItems = new ArrayList<>();
     private FrameLayout subPanelOverlay;
     private LinearLayout subPanelHeader;
+    private TextView subPanelBackBtn;
     private TextView subPanelTitle;
     private ScrollView subPanelScroll;
     private int openSubPanel = PANEL_NONE;
@@ -55,6 +65,7 @@ class MainNavigationController {
     private final String[] presetSearchRef = new String[]{""};
     private final String[] autoEqFilterRef = new String[]{""};
     private final String[] ytFilterRef = new String[]{""};
+    private final String[] localFilterRef = new String[]{""};
 
     MainNavigationController(Activity activity, DrawerPanels.Host drawerHost, Callbacks callbacks) {
         this.activity = activity;
@@ -87,14 +98,22 @@ class MainNavigationController {
     }
 
     void openDrawer() {
+        if (drawerSheet == null || drawerScrim == null) return;
+        applyThemeSurface();
+        drawerSheet.animate().cancel();
+        drawerSheet.animate().withEndAction(null);
         drawerScrim.setVisibility(View.VISIBLE);
         drawerSheet.setTranslationX(-UiStyle.dp(activity, 300));
         drawerSheet.animate().translationX(0).setDuration(190).start();
     }
 
     void closeDrawer() {
+        if (drawerSheet == null || drawerScrim == null) return;
+        drawerSheet.animate().cancel();
         drawerSheet.animate().translationX(-UiStyle.dp(activity, 300)).setDuration(150)
-                .withEndAction(() -> drawerScrim.setVisibility(View.GONE)).start();
+                .withEndAction(() -> {
+                    if (drawerScrim != null) drawerScrim.setVisibility(View.GONE);
+                }).start();
     }
 
     void openPanel(int panel) {
@@ -117,8 +136,25 @@ class MainNavigationController {
         callbacks.onPanelClosed();
     }
 
+    void applyThemeSurface() {
+        EqStore store = EqStore.get(activity);
+        int accent = UiStyle.resolveAccent(store.getSettings(), store.getActivePreset());
+        if (subPanelOverlay != null) subPanelOverlay.setBackgroundColor(UiStyle.BG_AMOLED);
+        if (subPanelTitle != null) subPanelTitle.setTextColor(UiStyle.TEXT_PRIMARY);
+        if (subPanelBackBtn != null) UiStyle.stylePill(activity, subPanelBackBtn, false, accent);
+        if (drawerSheet != null) drawerSheet.setBackgroundColor(UiStyle.SURFACE_CARD);
+        if (drawerBrandTv != null) drawerBrandTv.setTextColor(accent);
+        if (drawerSubTv != null) drawerSubTv.setTextColor(UiStyle.TEXT_MUTED);
+        for (TextView item : drawerItems) {
+            item.setTextColor(UiStyle.TEXT_PRIMARY);
+            item.setBackground(UiStyle.roundRect(UiStyle.SURFACE_CARD, UiStyle.BORDER_SUBTLE,
+                    UiStyle.dp(activity, 1), UiStyle.dp(activity, 14)));
+        }
+    }
+
     void renderOpenSubPanel() {
         if (openSubPanel == PANEL_NONE) return;
+        applyThemeSurface();
         final int savedY = subPanelScroll.getScrollY();
         subPanelScroll.removeAllViews();
         if (openSubPanel == PANEL_PRESETS) {
@@ -139,6 +175,9 @@ class MainNavigationController {
         } else if (openSubPanel == PANEL_YOUTUBE) {
             subPanelTitle.setText("YouTube Playlists");
             subPanelScroll.addView(DrawerPanels.buildYouTubePanel(activity, drawerHost, ytFilterRef));
+        } else if (openSubPanel == PANEL_LOCAL) {
+            subPanelTitle.setText("Offline Music");
+            subPanelScroll.addView(DrawerPanels.buildLocalMusicPanel(activity, drawerHost, localFilterRef));
         } else if (openSubPanel == PANEL_CALIBRATE) {
             subPanelTitle.setText("Speaker Calibration");
             subPanelScroll.addView(DrawerPanels.buildCalibrationPanel(activity, drawerHost, calStepRef, calOffsetsRef));
@@ -166,14 +205,16 @@ class MainNavigationController {
         subPanelHeader = new LinearLayout(activity);
         subPanelHeader.setOrientation(LinearLayout.HORIZONTAL);
         subPanelHeader.setGravity(Gravity.CENTER_VERTICAL);
-        subPanelHeader.setPadding(UiStyle.dp(activity, 14), UiStyle.dp(activity, 12), UiStyle.dp(activity, 14), UiStyle.dp(activity, 12));
+        subPanelHeader.setPaddingRelative(UiStyle.dp(activity, 14), UiStyle.dp(activity, 12),
+                UiStyle.dp(activity, 14), UiStyle.dp(activity, 12));
 
-        TextView backBtn = UiStyle.makePill(activity, "◀ Back to Deck", false, UiStyle.ACCENT_GREEN);
-        backBtn.setOnClickListener(v -> {
+        subPanelBackBtn = UiStyle.makePill(activity, "◀ Back to Deck", false, UiStyle.ACCENT_GREEN);
+        subPanelBackBtn.setContentDescription("Back to equalizer deck");
+        subPanelBackBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, activity);
             closePanel();
         });
-        subPanelHeader.addView(backBtn);
+        subPanelHeader.addView(subPanelBackBtn);
 
         subPanelTitle = new TextView(activity);
         subPanelTitle.setTextColor(UiStyle.TEXT_PRIMARY);
@@ -186,7 +227,8 @@ class MainNavigationController {
 
         subPanelScroll = new ScrollView(activity);
         subPanelScroll.setClipToPadding(false);
-        subPanelScroll.setPadding(UiStyle.dp(activity, 14), UiStyle.dp(activity, 4), UiStyle.dp(activity, 14), UiStyle.dp(activity, 24));
+        subPanelScroll.setPaddingRelative(UiStyle.dp(activity, 14), UiStyle.dp(activity, 4),
+                UiStyle.dp(activity, 14), UiStyle.dp(activity, 24));
         col.addView(subPanelScroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -195,15 +237,18 @@ class MainNavigationController {
     }
 
     private void buildSlideOutDrawer() {
+        drawerItems.clear();
         drawerScrim = new FrameLayout(activity);
         drawerScrim.setBackgroundColor(0xAA000000);
         drawerScrim.setVisibility(View.GONE);
+        drawerScrim.setContentDescription("Close navigation drawer");
         drawerScrim.setOnClickListener(v -> closeDrawer());
 
         drawerSheet = new LinearLayout(activity);
         drawerSheet.setOrientation(LinearLayout.VERTICAL);
-        drawerSheet.setBackgroundColor(0xFF0B0E16);
-        drawerSheet.setPadding(UiStyle.dp(activity, 18), UiStyle.dp(activity, 24), UiStyle.dp(activity, 18), UiStyle.dp(activity, 24));
+        drawerSheet.setBackgroundColor(UiStyle.SURFACE_CARD);
+        drawerSheet.setPaddingRelative(UiStyle.dp(activity, 18), UiStyle.dp(activity, 24),
+                UiStyle.dp(activity, 18), UiStyle.dp(activity, 24));
         drawerSheet.setClickable(true);
 
         ScrollView drawerScroll = new ScrollView(activity);
@@ -211,20 +256,20 @@ class MainNavigationController {
         LinearLayout drawerContent = new LinearLayout(activity);
         drawerContent.setOrientation(LinearLayout.VERTICAL);
 
-        TextView brand = new TextView(activity);
-        brand.setText("KOKERQUALIZER");
-        brand.setTextColor(UiStyle.ACCENT_GREEN);
-        brand.setTextSize(19f);
-        brand.setTypeface(null, android.graphics.Typeface.BOLD);
-        brand.setLetterSpacing(0.1f);
-        drawerContent.addView(brand);
+        drawerBrandTv = new TextView(activity);
+        drawerBrandTv.setText("KOKERQUALIZER");
+        drawerBrandTv.setTextColor(UiStyle.ACCENT_GREEN);
+        drawerBrandTv.setTextSize(19f);
+        drawerBrandTv.setTypeface(null, android.graphics.Typeface.BOLD);
+        drawerBrandTv.setLetterSpacing(0.1f);
+        drawerContent.addView(drawerBrandTv);
 
-        TextView sub = new TextView(activity);
-        sub.setText("v" + appVersion(activity) + " • 15B Pro DSP + Auto-EQ + Morph");
-        sub.setTextColor(UiStyle.TEXT_MUTED);
-        sub.setTextSize(12f);
-        sub.setPadding(0, UiStyle.dp(activity, 2), 0, UiStyle.dp(activity, 18));
-        drawerContent.addView(sub);
+        drawerSubTv = new TextView(activity);
+        drawerSubTv.setText("v" + appVersion(activity) + " • 15B Pro DSP + Auto-EQ + Morph");
+        drawerSubTv.setTextColor(UiStyle.TEXT_MUTED);
+        drawerSubTv.setTextSize(12f);
+        drawerSubTv.setPadding(0, UiStyle.dp(activity, 2), 0, UiStyle.dp(activity, 18));
+        drawerContent.addView(drawerSubTv);
 
         addDrawerItem(drawerContent, "🎛  Main Equalizer Deck", () -> { closeDrawer(); closePanel(); });
         addDrawerItem(drawerContent, "🫧  Toggle Floating 3D Orb", () -> { closeDrawer(); callbacks.onToggleFloatingBubble(); });
@@ -237,13 +282,26 @@ class MainNavigationController {
         addDrawerItem(drawerContent, "🎯  Speaker Calibration Wizard", () -> { closeDrawer(); openPanel(PANEL_CALIBRATE); });
         addDrawerItem(drawerContent, "🎚  Mic Measurement Assistant", () -> { closeDrawer(); openPanel(PANEL_MEASURE); });
         addDrawerItem(drawerContent, "🎵  YouTube Playlists & History", () -> { closeDrawer(); openPanel(PANEL_YOUTUBE); });
+        addDrawerItem(drawerContent, "📂  Offline Music (MP3 / FLAC)", () -> { closeDrawer(); openPanel(PANEL_LOCAL); });
         addDrawerItem(drawerContent, "⏰  Sleep Timer (Fade & Exit)", () -> { closeDrawer(); callbacks.onShowSleepTimer(); });
         addDrawerItem(drawerContent, "⭐  Preset Library, Tags & Share Codes", () -> { closeDrawer(); openPanel(PANEL_PRESETS); });
         addDrawerItem(drawerContent, "📡  Bluetooth, Wired & Per-App Profiles", () -> { closeDrawer(); openPanel(PANEL_BT); });
         addDrawerItem(drawerContent, "🔊  Sound & Sub Test Suite", () -> { closeDrawer(); openPanel(PANEL_TEST); });
         addDrawerItem(drawerContent, "🚗  Launch Car Mode Dash", () -> {
             closeDrawer();
-            activity.startActivity(new Intent(activity, CarModeActivity.class));
+            try {
+                activity.startActivity(new Intent(activity, CarModeActivity.class));
+            } catch (Throwable t) {
+                KokerLog.w(TAG, "could not open CarModeActivity", t);
+            }
+        });
+        addDrawerItem(drawerContent, "⛶  Full-Screen Visualizer", () -> {
+            closeDrawer();
+            try {
+                activity.startActivity(new Intent(activity, FullscreenVizActivity.class));
+            } catch (Throwable t) {
+                KokerLog.w(TAG, "could not open FullscreenVizActivity", t);
+            }
         });
         addDrawerItem(drawerContent, "🩺  Audio Health Check", () -> { closeDrawer(); openPanel(PANEL_HEALTH); });
         addDrawerItem(drawerContent, "⚙  Settings", () -> { closeDrawer(); openPanel(PANEL_SETTINGS); });
@@ -253,7 +311,8 @@ class MainNavigationController {
         shutdownItem.setTextColor(0xFFFF5252);
         shutdownItem.setTextSize(14.5f);
         shutdownItem.setTypeface(null, android.graphics.Typeface.BOLD);
-        shutdownItem.setPadding(UiStyle.dp(activity, 14), UiStyle.dp(activity, 13), UiStyle.dp(activity, 14), UiStyle.dp(activity, 13));
+        shutdownItem.setPaddingRelative(UiStyle.dp(activity, 14), UiStyle.dp(activity, 13),
+                UiStyle.dp(activity, 14), UiStyle.dp(activity, 13));
         shutdownItem.setBackground(UiStyle.roundRect(0x28FF1744, 0xFFFF5252, UiStyle.dp(activity, 1.3f), UiStyle.dp(activity, 14)));
         shutdownItem.setOnClickListener(v -> {
             UiStyle.hapticTick(v, activity);
@@ -279,7 +338,8 @@ class MainNavigationController {
         tv.setTextColor(UiStyle.TEXT_PRIMARY);
         tv.setTextSize(14.5f);
         tv.setTypeface(null, android.graphics.Typeface.BOLD);
-        tv.setPadding(UiStyle.dp(activity, 14), UiStyle.dp(activity, 13), UiStyle.dp(activity, 14), UiStyle.dp(activity, 13));
+        tv.setPaddingRelative(UiStyle.dp(activity, 14), UiStyle.dp(activity, 13),
+                UiStyle.dp(activity, 14), UiStyle.dp(activity, 13));
         tv.setBackground(UiStyle.roundRect(UiStyle.SURFACE_CARD, UiStyle.BORDER_SUBTLE, UiStyle.dp(activity, 1), UiStyle.dp(activity, 14)));
         tv.setOnClickListener(v -> {
             UiStyle.hapticTick(v, activity);
@@ -289,6 +349,7 @@ class MainNavigationController {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = UiStyle.dp(activity, 9);
         parent.addView(tv, lp);
+        drawerItems.add(tv);
     }
 
     /** Reads the installed version at runtime so the drawer never shows a stale hard-coded label. */

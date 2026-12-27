@@ -1,16 +1,19 @@
 package com.buddyapps.kokerqualizer;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.net.Uri;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.Random;
 
 import android.os.Handler;
@@ -50,10 +53,37 @@ class MainYouTubeController {
     private YouTubePlayerView ytPlayerView;
     private TextView ytTrackTitle;
     private TextView ytTrackSub;
-    private TextView ytPrevBtn, ytPlayBtn, ytNextBtn, ytShuffleBtn, ytRepeatBtn, ytSpeedBtn, ytSleepBtn;
+    private TextView ytPrevBtn, ytPlayBtn, ytNextBtn, ytShuffleBtn, ytRepeatBtn, ytSpeedBtn, ytSleepBtn, ytSaveBtn;
+
+    /** Read-only sync diagnostics for the Health Check; updated on the main thread. */
+    static final class SyncDiagnostic {
+        final boolean attempted;
+        final boolean syncing;
+        final boolean ok;
+        final boolean noTracks;
+        final String detail;
+        final int trackCount;
+
+        SyncDiagnostic(boolean attempted, boolean syncing, boolean ok, boolean noTracks,
+                       String detail, int trackCount) {
+            this.attempted = attempted;
+            this.syncing = syncing;
+            this.ok = ok;
+            this.noTracks = noTracks;
+            this.detail = detail;
+            this.trackCount = trackCount;
+        }
+    }
+
+    private static volatile SyncDiagnostic SYNC_DIAGNOSTIC =
+            new SyncDiagnostic(false, false, false, false, null, 0);
+
+    static SyncDiagnostic getSyncDiagnostic() { return SYNC_DIAGNOSTIC; }
 
     private volatile YouTubeStore.Track activeDirectTrack = null;
     private int consecutiveYtErrors = 0;
+    private String unavailableVideoId = "";
+    private int unavailableError2Count = 0;
     private final Handler ytAutoSyncHandler = new Handler(Looper.getMainLooper());
     private final Random ytRandom = new Random();
     private boolean ytSyncing = false;
@@ -138,9 +168,7 @@ class MainYouTubeController {
             UiStyle.hapticTick(v, activity);
             YouTubeStore.YtState st = ytStore.getState();
             boolean nextVideoOnly = !st.videoOnly;
-            st.videoOnly = nextVideoOnly;
-            st.videoExpanded = nextVideoOnly;
-            ytStore.save();
+            ytStore.setVideoOnly(nextVideoOnly);
             if (ytPlayerView != null) ytPlayerView.setVideoOnly(nextVideoOnly);
             refreshCard();
             if (nextVideoOnly) scrollPlayerIntoView();
@@ -172,17 +200,12 @@ class MainYouTubeController {
 
             @Override
             public void onTrackEnded() {
-                if (SleepTimerManager.get(activity).onTrackFinished()) return;
-                if (ytStore.getState().repeatOne) {
-                    YouTubeStore.Track cur = activeDirectTrack != null ? activeDirectTrack : ytStore.getCurrentTrack();
-                    YouTubeStore.SavedPlaylist pl = ytStore.getActivePlaylist();
-                    if (cur != null) {
-                        ytPlayerView.loadTrack(cur.videoId, pl != null ? pl.playlistId : null, true);
-                        scrollPlayerIntoView();
-                        return;
-                    }
-                }
-                stepTrack(1);
+                handleTrackEnded();
+            }
+
+            @Override
+            public void onSaveRequested() {
+                showSaveCurrentTrackDialog();
             }
 
             @Override
@@ -193,7 +216,7 @@ class MainYouTubeController {
             @Override
             public void onWebUrlVisited(String url) {
                 if (ytStore != null && url != null && url.contains("youtube.com/watch")) {
-                    ytStore.getState().lastWebUrl = url;
+                    ytStore.assignLastWebUrl(url);
                     // WebView page finishes fire on the main thread; write prefs off-thread
                     // and coalesce rapid navigation into a single save.
                     ytWebSaveHandler.removeCallbacks(ytWebSaveTask);
@@ -203,10 +226,9 @@ class MainYouTubeController {
 
             @Override
             public void onTrackUnavailable(int errorCode) {
-                if (++consecutiveYtErrors <= 4) {
-                    KokerStatus.show(activity, R.string.status_track_unavailable);
-                    stepTrack(1);
-                }
+                if (!beginUnavailableSkip(errorCode)) return;
+                KokerStatus.show(activity, R.string.status_track_unavailable);
+                stepTrack(1);
             }
         });
         LinearLayout.LayoutParams pvLp = new LinearLayout.LayoutParams(
@@ -254,8 +276,7 @@ class MainYouTubeController {
         ytShuffleBtn.setPadding(UiStyle.dp(activity, 8), UiStyle.dp(activity, 5), UiStyle.dp(activity, 8), UiStyle.dp(activity, 5));
         ytShuffleBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, activity);
-            ytStore.getState().shuffle = !ytStore.getState().shuffle;
-            ytStore.save();
+            ytStore.setShuffle(!ytStore.getState().shuffle);
             refreshCard();
         });
 
@@ -277,8 +298,7 @@ class MainYouTubeController {
         ytRepeatBtn.setTextSize(10.5f);
         ytRepeatBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, activity);
-            ytStore.getState().repeatOne = !ytStore.getState().repeatOne;
-            ytStore.save();
+            ytStore.setRepeatOne(!ytStore.getState().repeatOne);
             refreshCard();
         });
 
@@ -288,8 +308,7 @@ class MainYouTubeController {
             UiStyle.hapticTick(v, activity);
             float cur = ytStore.getState().playbackSpeed;
             float next = cur < 0.9f ? 1.0f : (cur < 1.15f ? 1.25f : (cur < 1.4f ? 1.5f : 0.75f));
-            ytStore.getState().playbackSpeed = next;
-            ytStore.save();
+            ytStore.setPlaybackSpeed(next);
             if (ytPlayerView != null) ytPlayerView.setPlaybackSpeed(next);
             refreshCard();
         });
@@ -301,9 +320,17 @@ class MainYouTubeController {
             host.showSleepTimerDialog();
         });
 
+        ytSaveBtn = UiStyle.makePill(activity, "🔖 Save", false, UiStyle.ACCENT_GREEN);
+        ytSaveBtn.setTextSize(10.5f);
+        ytSaveBtn.setOnClickListener(v -> {
+            UiStyle.hapticTick(v, activity);
+            showSaveCurrentTrackDialog();
+        });
+
         extraRow.addView(ytRepeatBtn, UiStyle.rowLp(1f, cGap));
-        extraRow.addView(ytSpeedBtn, UiStyle.rowLp(1f, cGap));
-        extraRow.addView(ytSleepBtn, UiStyle.rowLp(1f, 0));
+        extraRow.addView(ytSpeedBtn, UiStyle.rowLp(0.8f, cGap));
+        extraRow.addView(ytSleepBtn, UiStyle.rowLp(1f, cGap));
+        extraRow.addView(ytSaveBtn, UiStyle.rowLp(0.95f, 0));
         ytPlayerContent.addView(extraRow, erLp);
 
         ytCard.addView(ytPlayerContent);
@@ -365,6 +392,14 @@ class MainYouTubeController {
         if (ytPlayerView != null) ytPlayerView.stopAndReset();
     }
 
+    void onHostBackgrounded() {
+        if (ytPlayerView != null) ytPlayerView.onHostBackgrounded();
+    }
+
+    void onHostForegrounded() {
+        if (ytPlayerView != null) ytPlayerView.onHostForegrounded();
+    }
+
     boolean canGoBackInWeb() {
         return ytPlayerView != null && ytPlayerView.canGoBackInWeb();
     }
@@ -383,8 +418,12 @@ class MainYouTubeController {
 
     void refreshCard() {
         if (ytCard == null || ytStore == null) return;
+        EqStore.Settings eqS = store.getSettings();
         EqStore.EqPreset eqP = store.getActivePreset();
-        int accent = eqP != null ? eqP.accentColor : UiStyle.ACCENT_GREEN;
+        int accent = UiStyle.resolveAccent(eqS, eqP);
+        ytCard.setBackground(UiStyle.roundRect(UiStyle.SURFACE_CARD, UiStyle.BORDER_SUBTLE, UiStyle.dp(activity, 1), UiStyle.dp(activity, 20)));
+        if (ytTrackTitle != null) ytTrackTitle.setTextColor(UiStyle.TEXT_PRIMARY);
+        if (ytTrackSub != null) ytTrackSub.setTextColor(UiStyle.TEXT_MUTED);
         YouTubeStore.SavedPlaylist pl = ytStore.getActivePlaylist();
         YouTubeStore.YtState ys = ytStore.getState();
 
@@ -394,7 +433,7 @@ class MainYouTubeController {
             ytPlayerContent.setVisibility(View.GONE);
             return;
         }
-        ytEmptyRow.setVisibility(webOnly ? View.GONE : View.VISIBLE);
+        ytEmptyRow.setVisibility((pl != null || ys.fullWebMode) ? View.GONE : View.VISIBLE);
         ytPlayerContent.setVisibility(View.VISIBLE);
 
         int total = pl != null ? pl.tracks.size() : 0;
@@ -463,13 +502,16 @@ class MainYouTubeController {
             UiStyle.stylePill(activity, ytRepeatBtn, ys.repeatOne, accent);
         }
         if (ytSpeedBtn != null) {
-            ytSpeedBtn.setText(String.format(Locale.US, "%.2gx", ys.playbackSpeed));
+            ytSpeedBtn.setText(formatSpeedLabel(ys.playbackSpeed));
             UiStyle.stylePill(activity, ytSpeedBtn, Math.abs(ys.playbackSpeed - 1.0f) > 0.05f, accent);
         }
         if (ytSleepBtn != null) {
             SleepTimerManager stm = SleepTimerManager.get(activity);
             ytSleepBtn.setText(stm.getStatusLabel());
             UiStyle.stylePill(activity, ytSleepBtn, stm.isActive(), 0xFFFFB300);
+        }
+        if (ytSaveBtn != null) {
+            UiStyle.stylePill(activity, ytSaveBtn, false, accent);
         }
         int qSz = ytStore.getQueueSize();
         if (qSz > 0 && ytTrackSub != null && !webOnly) {
@@ -486,7 +528,10 @@ class MainYouTubeController {
     synchronized String autoAdvanceTrackId() {
         long now = System.currentTimeMillis();
         if (now - lastAutoAdvanceMs < AUTO_ADVANCE_GUARD_MS) return "";
-        if (SleepTimerManager.get(activity).onTrackFinished()) return "";
+        if (SleepTimerManager.get(activity).onTrackFinished()) {
+            lastAutoAdvanceMs = now;
+            return "";
+        }
         lastAutoAdvanceMs = now;
 
         YouTubeStore.ResolvedTrack resolved = ytStore.advanceTrack(
@@ -508,12 +553,24 @@ class MainYouTubeController {
         return resolved.track.videoId;
     }
 
-    synchronized void stepTrack(int delta) {
+    /**
+     * Main-thread end-of-track handler (iframe mode / fallback). Shares the same debounce lock
+     * and Sleep Timer gate as {@link #autoAdvanceTrackId()} so a track end never double-skips
+     * or bypasses Sleep Timer's End-of-Track shutdown.
+     */
+    synchronized void handleTrackEnded() {
+        long now = System.currentTimeMillis();
+        if (now - lastAutoAdvanceMs < AUTO_ADVANCE_GUARD_MS) return;
+        if (SleepTimerManager.get(activity).onTrackFinished()) {
+            lastAutoAdvanceMs = now;
+            return;
+        }
+        lastAutoAdvanceMs = now;
+
         YouTubeStore.ResolvedTrack resolved = ytStore.advanceTrack(
-                delta, false, delta > 0, activeDirectTrack, ytRandom);
+                1, true, true, activeDirectTrack, ytRandom);
         if (resolved == null || resolved.track == null
                 || resolved.track.videoId == null || resolved.track.videoId.isEmpty()) {
-            KokerStatus.show(activity, R.string.status_sync_first);
             return;
         }
         activeDirectTrack = resolved.direct ? resolved.track : null;
@@ -524,10 +581,44 @@ class MainYouTubeController {
         scrollPlayerIntoView();
     }
 
+    boolean isPlayerViewActive() {
+        YouTubeStore.Track t = ytStore != null ? ytStore.getCurrentTrack() : null;
+        return ytPlayerView != null && t != null;
+    }
+
+    boolean togglePlayPause() {
+        if (ytPlayerView == null || !isPlayerViewActive()) return false;
+        ytPlayerView.togglePlayPause();
+        refreshCard();
+        return true;
+    }
+
+    synchronized boolean stepTrack(int delta) {
+        YouTubeStore.ResolvedTrack resolved = ytStore.advanceTrack(
+                delta, false, delta > 0, activeDirectTrack, ytRandom);
+        if (resolved == null || resolved.track == null
+                || resolved.track.videoId == null || resolved.track.videoId.isEmpty()) {
+            KokerStatus.show(activity, R.string.status_sync_first);
+            return false;
+        }
+        activeDirectTrack = resolved.direct ? resolved.track : null;
+        ytPlayerView.setPlaybackSpeed(resolved.playbackSpeed);
+        ytPlayerView.loadTrack(resolved.track.videoId, resolved.playlistId, true);
+        refreshCard();
+        if (!resolved.direct) host.onRefreshYouTubeSubPanelIfOpen();
+        scrollPlayerIntoView();
+        return true;
+    }
+
     void syncActiveYouTubePlaylist(boolean showToast) {
         YouTubeStore.SavedPlaylist pl = ytStore.getActivePlaylist();
         if (pl == null || ytSyncing) return;
+        if (pl.playlistId == null || pl.playlistId.trim().isEmpty()) {
+            if (showToast) KokerStatus.show(activity, "Local Kokerqualizer playlist (" + pl.tracks.size() + " tracks)");
+            return;
+        }
         ytSyncing = true;
+        SYNC_DIAGNOSTIC = new SyncDiagnostic(true, true, false, false, null, 0);
         refreshCard();
         final String targetId = pl.id;
         final boolean hadNoTracks = pl.tracks.isEmpty();
@@ -535,10 +626,26 @@ class MainYouTubeController {
         YouTubePlaylistSync.syncAsync(pl.playlistId, new YouTubePlaylistSync.Callback() {
             @Override
             public void onSuccess(String fetchedTitle, List<YouTubeStore.Track> tracks) {
+                onSuccess(fetchedTitle, tracks, false);
+            }
+
+            @Override
+            public void onSuccess(String fetchedTitle, List<YouTubeStore.Track> tracks, boolean fromRss) {
                 ytSyncing = false;
-                ytStore.updatePlaylistTracks(targetId, fetchedTitle, tracks);
+                boolean kept = ytStore.updatePlaylistTracks(targetId, fetchedTitle, tracks, fromRss);
+                if (!kept) {
+                    SYNC_DIAGNOSTIC = new SyncDiagnostic(true, false, false, false,
+                            KokerLog.clipForHealth("partial rss feed kept previous playlist", 120), 0);
+                    if (host.isHostDestroyed()) return;
+                    if (showToast) {
+                        KokerStatus.show(activity, "Kept your playlist. YouTube only returned a short feed.");
+                    }
+                    refreshCard();
+                    return;
+                }
+                SYNC_DIAGNOSTIC = new SyncDiagnostic(true, false, true, false, null, tracks.size());
                 if (host.isHostDestroyed()) return;
-                if (hadNoTracks && !tracks.isEmpty()) {
+                if (hadNoTracks && tracks != null && !tracks.isEmpty()) {
                     YouTubeStore.SavedPlaylist active = ytStore.getActivePlaylist();
                     if (active != null && active.id.equals(targetId)) {
                         ytPlayerView.loadTrack(tracks.get(0).videoId, active.playlistId, ytStore.getState().autoPlayOnStartup);
@@ -554,6 +661,8 @@ class MainYouTubeController {
             @Override
             public void onError(boolean noTracks, String detail) {
                 ytSyncing = false;
+                SYNC_DIAGNOSTIC = new SyncDiagnostic(true, false, false, noTracks,
+                        KokerLog.clipForHealth(detail, 120), 0);
                 if (host.isHostDestroyed()) return;
                 if (showToast) {
                     String text = noTracks
@@ -581,19 +690,36 @@ class MainYouTubeController {
 
     synchronized void onPlayDirectTrack(YouTubeStore.Track track) {
         if (track == null || track.videoId == null || track.videoId.isEmpty()) return;
-        activeDirectTrack = track;
-        ytStore.recordHistory(track);
         YouTubeStore.SavedPlaylist pl = ytStore.getActivePlaylist();
-        String plId = pl != null ? pl.playlistId : null;
-        ytPlayerView.setPlaybackSpeed(ytStore.getState().playbackSpeed);
-        ytPlayerView.loadTrack(track.videoId, plId, true);
+        int idx = indexOfVideo(pl, track.videoId);
+        if (idx >= 0) {
+            activeDirectTrack = null;
+            YouTubeStore.ResolvedTrack resolved = ytStore.selectTrackAt(idx);
+            if (resolved == null || resolved.track == null) return;
+            ytPlayerView.setPlaybackSpeed(resolved.playbackSpeed);
+            ytPlayerView.loadTrack(resolved.track.videoId, resolved.playlistId, true);
+        } else {
+            activeDirectTrack = track;
+            ytStore.recordHistory(track);
+            ytPlayerView.setPlaybackSpeed(ytStore.getState().playbackSpeed);
+            ytPlayerView.loadTrack(track.videoId, null, true);
+        }
         refreshCard();
         scrollPlayerIntoView();
     }
 
+    private static int indexOfVideo(YouTubeStore.SavedPlaylist pl, String videoId) {
+        if (pl == null || videoId == null || pl.tracks == null) return -1;
+        for (int i = 0; i < pl.tracks.size(); i++) {
+            YouTubeStore.Track t = pl.tracks.get(i);
+            if (t != null && videoId.equals(t.videoId)) return i;
+        }
+        return -1;
+    }
+
     synchronized void onPlaylistChanged() {
         activeDirectTrack = null;
-        ytStore.getState().lastWebUrl = null;
+        ytStore.assignLastWebUrl(null);
         ytStore.save();
         YouTubeStore.SavedPlaylist pl = ytStore.getActivePlaylist();
         if (pl != null) {
@@ -644,10 +770,144 @@ class MainYouTubeController {
         return UiStyle.dp(activity, web ? 330 : 205);
     }
 
+    /** Saves the currently playing track to a Kokerqualizer playlist or opens it in the YouTube app. */
+    private void showSaveCurrentTrackDialog() {
+        if (ytPlayerView == null || host.isHostDestroyed()) return;
+        final YouTubeStore.Track fallback = activeDirectTrack != null ? activeDirectTrack : ytStore.getCurrentTrack();
+        ytPlayerView.queryLiveTrack((liveId, liveTitle, liveAuthor) -> {
+            if (host.isHostDestroyed()) return;
+            String vid = (liveId != null && !liveId.isEmpty())
+                    ? liveId
+                    : (fallback != null ? fallback.videoId : "");
+            if (vid == null || vid.isEmpty()) {
+                KokerStatus.show(activity, "Play a song first to save it");
+                return;
+            }
+            String title = (liveTitle != null && !liveTitle.isEmpty())
+                    ? liveTitle
+                    : (fallback != null && !fallback.title.isEmpty() ? fallback.title : ("YouTube Track " + vid));
+            String channel = (liveAuthor != null && !liveAuthor.isEmpty())
+                    ? liveAuthor
+                    : (fallback != null ? fallback.channel : "");
+            String dur = (fallback != null && vid.equals(fallback.videoId)) ? fallback.duration : "";
+            final YouTubeStore.Track track = new YouTubeStore.Track(vid, title, channel, dur);
+
+            final List<YouTubeStore.SavedPlaylist> playlists = ytStore.getPlaylists();
+            final String[] items = new String[playlists.size() + 2];
+            for (int i = 0; i < playlists.size(); i++) {
+                YouTubeStore.SavedPlaylist pl = playlists.get(i);
+                items[i] = "🎵 " + pl.name + " (" + pl.tracks.size() + ")";
+            }
+            items[playlists.size()] = "+ New Kokerqualizer playlist…";
+            items[playlists.size() + 1] = "▶ Open in YouTube app (save to YT account)";
+
+            AlertDialog dlg = new AlertDialog.Builder(activity)
+                    .setTitle("Save: " + title)
+                    .setItems(items, (d, which) -> {
+                        if (which < playlists.size()) {
+                            YouTubeStore.SavedPlaylist target = playlists.get(which);
+                            boolean added = ytStore.addTrackToPlaylist(target.id, track);
+                            KokerStatus.show(activity, added
+                                    ? ("Saved to " + target.name)
+                                    : ("Already in " + target.name));
+                            refreshCard();
+                            host.onRefreshYouTubeSubPanelIfOpen();
+                        } else if (which == playlists.size()) {
+                            showCreateLocalPlaylistDialog(track);
+                        } else {
+                            openInYouTubeApp(track.videoId);
+                        }
+                    })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .create();
+            dlg.setOnDismissListener(d -> {
+                if (ytPlayerView != null) {
+                    ytPlayerView.dismissYouTubeBottomSheet();
+                    ytPlayerView.postDelayed(ytPlayerView::dismissYouTubeBottomSheet, 220);
+                }
+            });
+            dlg.show();
+        });
+    }
+
+    private void showCreateLocalPlaylistDialog(final YouTubeStore.Track initialTrack) {
+        EditText et = new EditText(activity);
+        et.setHint("Playlist name (e.g. Car Bangers)");
+        et.setSingleLine(true);
+        int pad = UiStyle.dp(activity, 16);
+        et.setPadding(pad, pad, pad, pad);
+        new AlertDialog.Builder(activity)
+                .setTitle("New Kokerqualizer Playlist")
+                .setView(et)
+                .setPositiveButton("Create & Save", (d, w) -> {
+                    String name = et.getText().toString().trim();
+                    YouTubeStore.SavedPlaylist created = ytStore.createLocalPlaylist(
+                            name.isEmpty() ? "My Playlist" : name, initialTrack);
+                    KokerStatus.show(activity, "Saved to " + created.name);
+                    refreshCard();
+                    host.onRefreshYouTubeSubPanelIfOpen();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void openInYouTubeApp(String videoId) {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW,
+                    Uri.parse("https://www.youtube.com/watch?v=" + YouTubeUrls.sanitize(videoId)));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(i);
+        } catch (Throwable t) {
+            KokerStatus.show(activity, "Could not open YouTube app");
+        }
+    }
+
     void onFullWebChanged(boolean fullWeb) {
+        if (!fullWeb && ytStore != null && ytStore.getActivePlaylist() == null) {
+            ytStore.assignLastWebUrl(null);
+            ytStore.save();
+        }
         if (ytPlayerView != null) {
             ytPlayerView.setFullWebMode(fullWeb);
         }
         refreshCard();
+    }
+
+    /**
+     * Error 2 must be seen twice on the same video. Every skip shares the auto-advance
+     * debounce and stops after four consecutive failures.
+     */
+    private synchronized boolean beginUnavailableSkip(int errorCode) {
+        String vid = ytPlayerView != null ? ytPlayerView.getCurrentVideoId() : null;
+        if (vid == null) vid = "";
+        if (errorCode == 2) {
+            if (vid.equals(unavailableVideoId)) {
+                unavailableError2Count++;
+            } else {
+                unavailableVideoId = vid;
+                unavailableError2Count = 1;
+            }
+            if (unavailableError2Count < 2) return false;
+        } else {
+            unavailableVideoId = vid;
+            unavailableError2Count = 0;
+        }
+        long now = System.currentTimeMillis();
+        if (now - lastAutoAdvanceMs < AUTO_ADVANCE_GUARD_MS) return false;
+        if (consecutiveYtErrors >= 4) return false;
+        consecutiveYtErrors++;
+        lastAutoAdvanceMs = now;
+        return true;
+    }
+
+    /** Cycle labels stay exact. {@code %.2g} turns 1.25 into 1.3. */
+    private static String formatSpeedLabel(float speed) {
+        if (Math.abs(speed - 0.75f) < 0.02f) return "0.75x";
+        if (Math.abs(speed - 1.0f) < 0.02f) return "1x";
+        if (Math.abs(speed - 1.25f) < 0.02f) return "1.25x";
+        if (Math.abs(speed - 1.5f) < 0.02f) return "1.5x";
+        String raw = Float.toString(speed);
+        if (raw.endsWith(".0")) raw = raw.substring(0, raw.length() - 2);
+        return raw + "x";
     }
 }

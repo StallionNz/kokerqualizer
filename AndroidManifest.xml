@@ -44,6 +44,12 @@
             android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|keyboardHidden" />
 
+        <activity
+            android:name=".FullscreenVizActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
         <service
             android:name=".EqService"
             android:exported="false"

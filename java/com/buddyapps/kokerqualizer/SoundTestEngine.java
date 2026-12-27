@@ -48,6 +48,10 @@ public class SoundTestEngine {
     private volatile int channelMode = CH_BOTH;
     private volatile float volume = 0.55f;
     private volatile float duckGain = 1f;
+    private volatile boolean pausedByFocus = false;
+    private volatile boolean suppressFade = false;
+    private volatile boolean abortFade = false;
+    private volatile int runGen = 0;
     private volatile FreqCallback freqCallback;
     private volatile ErrorCallback errorCallback;
     private volatile RouteCallback routeCallback;
@@ -81,24 +85,49 @@ public class SoundTestEngine {
         errorCallback = null;
         routeCallback = null;
         stopCallback = null;
+        mainHandler.removeCallbacksAndMessages(null);
     }
     public String getLastError() { return lastError; }
     public boolean isPlaying() { return playing; }
 
-    public synchronized boolean start() {
-        if (playing || (thread != null && thread.isAlive())) return false;
-        lastError = null;
-        duckGain = 1f;
-        playing = true;
-        thread = new Thread(this::runLoop, "KokerSoundTest");
-        thread.start();
-        return true;
+    public boolean start() {
+        Thread fading = null;
+        synchronized (this) {
+            if (playing) return false;
+            if (thread != null && thread.isAlive()) {
+                abortFade = true;
+                fading = thread;
+            }
+        }
+        if (fading != null) {
+            // Join outside the monitor: runLoop's finally takes it to clear the thread.
+            try {
+                fading.join(120);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        synchronized (this) {
+            if (playing || (thread != null && thread.isAlive())) return false;
+            lastError = null;
+            duckGain = 1f;
+            pausedByFocus = false;
+            suppressFade = false;
+            abortFade = false;
+            runGen++;
+            playing = true;
+            thread = new Thread(this::runLoop, "KokerSoundTest");
+            thread.start();
+            return true;
+        }
     }
 
-    public synchronized void stop() {
+    public void stop() {
         // Never join here: callers include the UI thread and the sleep-timer shutdown.
         // The audio loop exits after its current buffer and clears the thread reference.
         playing = false;
+        pausedByFocus = false;
+        runGen++;
     }
 
     private void runLoop() {
@@ -118,12 +147,16 @@ public class SoundTestEngine {
                     .setAcceptsDelayedFocusGain(false)
                     .setOnAudioFocusChangeListener(change -> {
                         if (owner != thread) return;
-                        if (change == AudioManager.AUDIOFOCUS_LOSS
-                                || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                        if (change == AudioManager.AUDIOFOCUS_LOSS) {
+                            suppressFade = true;
                             stop();
+                        } else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                            pausedByFocus = true;
+                            duckGain = 0f;
                         } else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
                             duckGain = 0.2f;
                         } else if (change == AudioManager.AUDIOFOCUS_GAIN) {
+                            pausedByFocus = false;
                             duckGain = 1f;
                         }
                     }, mainHandler)
@@ -164,7 +197,7 @@ public class SoundTestEngine {
             while (playing) {
                 int m = mode;
                 int ch = channelMode;
-                float vol = volume * duckGain;
+                float vol = pausedByFocus ? 0f : volume * duckGain;
                 float freq = targetFreqHz;
 
                 for (int i = 0; i < framesPerChunk; i++) {
@@ -219,7 +252,9 @@ public class SoundTestEngine {
                         String route = describeRoutedDevice(track.getRoutedDevice());
                         if (!route.equals(lastReportedRoute)) {
                             lastReportedRoute = route;
+                            final int gen = runGen;
                             mainHandler.post(() -> {
+                                if (gen != runGen) return;
                                 try { routeCb.onRoute(route); } catch (Throwable ignored) {}
                             });
                         }
@@ -227,18 +262,57 @@ public class SoundTestEngine {
                     FreqCallback cb = freqCallback;
                     if (cb != null) {
                         final float reportHz = freq;
+                        final int gen = runGen;
                         mainHandler.post(() -> {
+                            if (gen != runGen) return;
                             try { cb.onCurrentFreq(reportHz); } catch (Throwable ignored) {}
                         });
                     }
                 }
             }
-            if (track != null) {
-                // Clickless 6-chunk fade-out instead of an abrupt AudioTrack.stop().
-                for (int fade = 1; fade <= 6; fade++) {
-                    float g = 1f - (fade / 6f);
-                    for (int i = 0; i < pcm.length; i++) pcm[i] = (short) (pcm[i] * g);
-                    try { track.write(pcm, 0, pcm.length); } catch (Throwable ignored) {}
+            if (track != null && !suppressFade) {
+                // Four fresh buffers continue the live oscillator. Do not replay pcm[i] *= g.
+                int fadeFrames = 512;
+                short[] fadePcm = new short[fadeFrames * 2];
+                for (int step = 1; step <= 4; step++) {
+                    if (abortFade) break;
+                    float envFade = 1f - (step / 4f);
+                    int m = mode;
+                    int ch = channelMode;
+                    float vol = (pausedByFocus ? 0f : volume * duckGain) * envFade;
+                    float freq = targetFreqHz;
+                    for (int i = 0; i < fadeFrames; i++) {
+                        double sample;
+                        if (m == MODE_PINK_NOISE) {
+                            double white = rnd.nextDouble() * 2.0 - 1.0;
+                            b0 = 0.99886 * b0 + white * 0.0555179;
+                            b1 = 0.99332 * b1 + white * 0.0750759;
+                            b2 = 0.96900 * b2 + white * 0.1538520;
+                            b3 = 0.86650 * b3 + white * 0.3104856;
+                            b4 = 0.55000 * b4 + white * 0.5329522;
+                            b5 = -0.7616 * b5 - white * 0.0168980;
+                            sample = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
+                            b6 = white * 0.115926;
+                        } else {
+                            if (m == MODE_SUB_SWEEP) {
+                                sweepPos += 1.0 / (SAMPLE_RATE * 6.0);
+                                if (sweepPos >= 1.0) sweepPos -= 1.0;
+                                freq = (float) (20.0 * Math.pow(120.0 / 20.0, sweepPos));
+                            } else if (m == MODE_FULL_SWEEP) {
+                                sweepPos += 1.0 / (SAMPLE_RATE * 10.0);
+                                if (sweepPos >= 1.0) sweepPos -= 1.0;
+                                freq = (float) (20.0 * Math.pow(16000.0 / 20.0, sweepPos));
+                            }
+                            phase += (2.0 * Math.PI * freq) / SAMPLE_RATE;
+                            if (phase > 2.0 * Math.PI) phase -= 2.0 * Math.PI;
+                            sample = Math.sin(phase);
+                        }
+                        double amp = Math.max(-0.98, Math.min(0.98, sample * vol));
+                        short val = (short) (amp * 32767.0);
+                        fadePcm[i * 2] = (ch == CH_RIGHT) ? 0 : val;
+                        fadePcm[i * 2 + 1] = (ch == CH_LEFT) ? 0 : val;
+                    }
+                    try { track.write(fadePcm, 0, fadePcm.length); } catch (Throwable ignored) {}
                 }
             }
         } catch (Throwable t) {
@@ -249,7 +323,9 @@ public class SoundTestEngine {
             lastError = errMsg;
             final ErrorCallback cb = errorCallback;
             if (cb != null) {
+                final int gen = runGen;
                 mainHandler.post(() -> {
+                    if (gen != runGen) return;
                     try { cb.onError(errMsg); } catch (Throwable ignored) {}
                 });
             }
@@ -269,7 +345,9 @@ public class SoundTestEngine {
             if (!hadError) {
                 final StopCallback scb = stopCallback;
                 if (scb != null) {
+                    final int gen = runGen;
                     mainHandler.post(() -> {
+                        if (gen != runGen) return;
                         if (!playing) {
                             try { scb.onStopped(); } catch (Throwable ignored) {}
                         }

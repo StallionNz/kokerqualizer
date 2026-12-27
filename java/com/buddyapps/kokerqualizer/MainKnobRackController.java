@@ -7,6 +7,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.GridLayout;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 import java.util.Locale;
@@ -20,6 +21,7 @@ class MainKnobRackController {
     interface Host {
         void ensureDragSnapshot();
         void commitDragSnapshot();
+        default void clearDragSnapshot() {}
         void pushUndo(EqStore.EqPreset preset);
         void resetMorphPadBase();
         void refreshTelemetry();
@@ -36,11 +38,22 @@ class MainKnobRackController {
     private final Host host;
 
     private LinearLayout knobRackCard;
+    private TextView rackTitle, ceilingLbl, bassStyleLbl, spaceLbl;
     private RotaryKnobView knobBass, knobPunch, knobPreamp, knobLimiter, knobVirt, knobBalance;
     private final TextView[] bassStyleBtns = new TextView[3];
     private final TextView[] reverbBtns = new TextView[5];
     private final TextView[] limCeilingBtns = new TextView[3];
     private TextView autoGainPill, loudnessPill, monoPill, subCutPill, warmthPill, xfeedPill, nightPill;
+    private LinearLayout crossoverBox;
+    private TextView crossoverLbl;
+    private SeekBar crossoverSeek;
+    private TextView exciterPill;
+    private boolean syncingCrossover = false;
+
+    private LinearLayout spatialBox;
+    private TextView xfeedValLbl, widthValLbl, vocalValLbl;
+    private SeekBar xfeedSeek, widthSeek, vocalSeek;
+    private boolean syncingSpatial = false;
 
     /**
      * Audit P0-4: onValueChanging fires continuously during a drag and each call used to
@@ -69,6 +82,17 @@ class MainKnobRackController {
         engine.applyCurrent();
     }
 
+    void cancelPendingDrags() {
+        dragHandler.removeCallbacks(dragApplyTask);
+        dragApplyScheduled = false;
+    }
+
+    private void exitSlotBIfComparing() {
+        if (engine.getCompareMode() == 2) {
+            engine.setAbFlatCompare(false);
+        }
+    }
+
     MainKnobRackController(Context ctx, EqStore store, EqEngine engine, Host host) {
         this.ctx = ctx;
         this.store = store;
@@ -82,12 +106,16 @@ class MainKnobRackController {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(UiStyle.roundRect(UiStyle.SURFACE_CARD, UiStyle.BORDER_SUBTLE, UiStyle.dp(ctx, 1), UiStyle.dp(ctx, 22)));
         card.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 14), UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 14));
+        card.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {}
+            @Override public void onViewDetachedFromWindow(View v) { cancelPendingDrags(); }
+        });
 
         LinearLayout topRow = new LinearLayout(ctx);
         topRow.setOrientation(LinearLayout.HORIZONTAL);
         topRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView rackTitle = new TextView(ctx);
+        rackTitle = new TextView(ctx);
         rackTitle.setText("MASTERING RACK");
         rackTitle.setTextColor(UiStyle.TEXT_MUTED);
         rackTitle.setTextSize(11f);
@@ -96,7 +124,7 @@ class MainKnobRackController {
 
         loudnessPill = UiStyle.makePill(ctx, "Loudness", false, EqStore.DEFAULT_ACCENT);
         loudnessPill.setTextSize(10f);
-        loudnessPill.setPadding(UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4));
+        loudnessPill.setPaddingRelative(UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4));
         loudnessPill.setOnClickListener(v -> {
             UiStyle.hapticTick(v, ctx);
             store.updateSettings(s -> s.autoLoudness = !s.autoLoudness);
@@ -111,7 +139,7 @@ class MainKnobRackController {
         // existing user preferences keep loading.
         monoPill = UiStyle.makePill(ctx, "Center", false, EqStore.DEFAULT_ACCENT);
         monoPill.setTextSize(10f);
-        monoPill.setPadding(UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4));
+        monoPill.setPaddingRelative(UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4));
         monoPill.setOnClickListener(v -> {
             UiStyle.hapticTick(v, ctx);
             store.updateSettings(s -> s.monoAudio = !s.monoAudio);
@@ -122,7 +150,7 @@ class MainKnobRackController {
 
         autoGainPill = UiStyle.makePill(ctx, "Auto-Gain", true, EqStore.DEFAULT_ACCENT);
         autoGainPill.setTextSize(10f);
-        autoGainPill.setPadding(UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4));
+        autoGainPill.setPaddingRelative(UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4));
         autoGainPill.setOnClickListener(v -> {
             UiStyle.hapticTick(v, ctx);
             store.updateSettings(s -> s.autoGain = !s.autoGain);
@@ -142,12 +170,13 @@ class MainKnobRackController {
 
         subCutPill = UiStyle.makePill(ctx, "SubCut", false, EqStore.DEFAULT_ACCENT);
         subCutPill.setTextSize(10f);
-        subCutPill.setPadding(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 4));
+        subCutPill.setPaddingRelative(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 4));
         subCutPill.setOnClickListener(v -> {
             if (store.getSettings().presetLocked) { host.showLockedToast(); return; }
             UiStyle.hapticTick(v, ctx);
             EqStore.EqPreset p = store.getActivePreset();
             if (p == null) return;
+            exitSlotBIfComparing();
             host.pushUndo(p);
             p.subSonicFilter = !p.subSonicFilter;
             store.addOrUpdatePreset(p);
@@ -157,12 +186,13 @@ class MainKnobRackController {
 
         warmthPill = UiStyle.makePill(ctx, "Warmth", false, EqStore.DEFAULT_ACCENT);
         warmthPill.setTextSize(10f);
-        warmthPill.setPadding(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 4));
+        warmthPill.setPaddingRelative(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 4));
         warmthPill.setOnClickListener(v -> {
             if (store.getSettings().presetLocked) { host.showLockedToast(); return; }
             UiStyle.hapticTick(v, ctx);
             EqStore.EqPreset p = store.getActivePreset();
             if (p == null) return;
+            exitSlotBIfComparing();
             host.pushUndo(p);
             p.analogWarmth = !p.analogWarmth;
             store.addOrUpdatePreset(p);
@@ -172,14 +202,17 @@ class MainKnobRackController {
 
         xfeedPill = UiStyle.makePill(ctx, "XFeed", false, EqStore.DEFAULT_ACCENT);
         xfeedPill.setTextSize(10f);
-        xfeedPill.setPadding(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 4));
+        xfeedPill.setPaddingRelative(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 4));
         xfeedPill.setOnClickListener(v -> {
             if (store.getSettings().presetLocked) { host.showLockedToast(); return; }
             UiStyle.hapticTick(v, ctx);
             EqStore.EqPreset p = store.getActivePreset();
             if (p == null) return;
+            exitSlotBIfComparing();
             host.pushUndo(p);
-            p.crossfeed = !p.crossfeed;
+            boolean nextCf = !(p.crossfeed || p.crossfeedAmount > 0.5f);
+            p.crossfeed = nextCf;
+            p.crossfeedAmount = nextCf ? 50f : 0f;
             store.addOrUpdatePreset(p);
             EqService.startOrRefresh(ctx);
             host.refreshAllUi(false);
@@ -187,12 +220,13 @@ class MainKnobRackController {
 
         nightPill = UiStyle.makePill(ctx, "🌙 Night", false, EqStore.DEFAULT_ACCENT);
         nightPill.setTextSize(10f);
-        nightPill.setPadding(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 4));
+        nightPill.setPaddingRelative(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 4));
         nightPill.setOnClickListener(v -> {
             if (store.getSettings().presetLocked) { host.showLockedToast(); return; }
             UiStyle.hapticTick(v, ctx);
             EqStore.EqPreset p = store.getActivePreset();
             if (p == null) return;
+            exitSlotBIfComparing();
             host.pushUndo(p);
             p.nightWhisper = !p.nightWhisper;
             store.addOrUpdatePreset(p);
@@ -207,6 +241,154 @@ class MainKnobRackController {
         dspRow.addView(nightPill, UiStyle.rowLp(1f, 0));
         card.addView(dspRow, drLp);
 
+        // Adjustable High-Pass Door-Rattle Crossover (Off / 30–120 Hz) + Sub-Bass Exciter Row
+        crossoverBox = new LinearLayout(ctx);
+        crossoverBox.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cbLp.topMargin = UiStyle.dp(ctx, 8);
+
+        LinearLayout xoTop = new LinearLayout(ctx);
+        xoTop.setOrientation(LinearLayout.HORIZONTAL);
+        xoTop.setGravity(Gravity.CENTER_VERTICAL);
+
+        crossoverLbl = new TextView(ctx);
+        crossoverLbl.setText("Door HPF Crossover: Off");
+        crossoverLbl.setTextColor(UiStyle.TEXT_SECONDARY);
+        crossoverLbl.setTextSize(11.5f);
+        xoTop.addView(crossoverLbl, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        exciterPill = UiStyle.makePill(ctx, "🔥 Sub Exciter", false, EqStore.DEFAULT_ACCENT);
+        exciterPill.setTextSize(10f);
+        exciterPill.setPaddingRelative(UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4));
+        exciterPill.setOnClickListener(v -> {
+            if (store.getSettings().presetLocked) { host.showLockedToast(); return; }
+            UiStyle.hapticTick(v, ctx);
+            EqStore.EqPreset p = store.getActivePreset();
+            if (p == null) return;
+            exitSlotBIfComparing();
+            host.pushUndo(p);
+            p.subExciter = !p.subExciter;
+            store.addOrUpdatePreset(p);
+            EqService.startOrRefresh(ctx);
+            host.refreshAllUi(false);
+        });
+        xoTop.addView(exciterPill);
+        crossoverBox.addView(xoTop);
+
+        crossoverSeek = new SeekBar(ctx);
+        crossoverSeek.setId(View.generateViewId());
+        crossoverSeek.setMax(91); // 0=Off, 1..91 -> 30..120 Hz
+        crossoverSeek.setContentDescription("Door HPF Crossover: Off");
+        crossoverLbl.setLabelFor(crossoverSeek.getId());
+        crossoverSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                if (!fromUser || syncingCrossover) return;
+                if (store.getSettings().presetLocked) {
+                    cancelPendingDrags();
+                    host.clearDragSnapshot();
+                    host.showLockedToast();
+                    EqStore.EqPreset cur = store.getActivePreset();
+                    if (cur != null) {
+                        syncingCrossover = true;
+                        sb.setProgress(cur.crossoverHz >= 30 ? (cur.crossoverHz - 29) : 0);
+                        syncingCrossover = false;
+                    }
+                    return;
+                }
+                exitSlotBIfComparing();
+                host.ensureDragSnapshot();
+                EqStore.EqPreset p = store.getActivePreset();
+                if (p == null) return;
+                int hz = progress <= 0 ? 0 : (29 + progress);
+                p.crossoverHz = hz;
+                String lbl = hz > 0 ? ("Door HPF Crossover: " + hz + " Hz") : "Door HPF Crossover: Off";
+                crossoverLbl.setText(lbl);
+                crossoverSeek.setContentDescription(lbl);
+                applyDragThrottled();
+            }
+
+            @Override public void onStartTrackingTouch(SeekBar sb) {}
+
+            @Override
+            public void onStopTrackingTouch(SeekBar sb) {
+                if (store.getSettings().presetLocked) {
+                    cancelPendingDrags();
+                    host.clearDragSnapshot();
+                    return;
+                }
+                flushDragApply();
+                host.commitDragSnapshot();
+                host.resetMorphPadBase();
+                EqStore.EqPreset p = store.getActivePreset();
+                if (p != null) {
+                    store.addOrUpdatePreset(p);
+                    EqService.startOrRefresh(ctx);
+                }
+                host.refreshUndoRedoPills();
+                host.refreshTelemetry();
+            }
+        });
+        crossoverBox.addView(crossoverSeek, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        card.addView(crossoverBox, cbLp);
+
+        // Headphone Crossfeed & 3D Stereo Stage Sliders
+        spatialBox = new LinearLayout(ctx);
+        spatialBox.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        spLp.topMargin = UiStyle.dp(ctx, 8);
+
+        xfeedValLbl = makeSpatialLabel("🎧 Headphone Crossfeed: Off");
+        spatialBox.addView(xfeedValLbl);
+        xfeedSeek = makeSpatialSeek(100, xfeedValLbl, "Headphone Crossfeed: Off", progress -> {
+            EqStore.EqPreset p = store.getActivePreset();
+            if (p == null) return;
+            p.crossfeedAmount = progress;
+            p.crossfeed = progress > 0;
+            String lbl = progress > 0 ? ("🎧 Headphone Crossfeed: " + progress + "%") : "🎧 Headphone Crossfeed: Off";
+            xfeedValLbl.setText(lbl);
+            xfeedSeek.setContentDescription(lbl);
+        }, () -> {
+            EqStore.EqPreset p = store.getActivePreset();
+            return p != null ? Math.round(p.crossfeedAmount) : 0;
+        });
+        spatialBox.addView(xfeedSeek);
+
+        widthValLbl = makeSpatialLabel("🌌 3D Stereo Stage Width: 50% (Natural)");
+        spatialBox.addView(widthValLbl);
+        widthSeek = makeSpatialSeek(100, widthValLbl, "3D Stereo Stage Width: 50% (Natural)", progress -> {
+            EqStore.EqPreset p = store.getActivePreset();
+            if (p == null) return;
+            p.stereoWidth = progress;
+            String lbl = formatWidthLabel(progress);
+            widthValLbl.setText(lbl);
+            widthSeek.setContentDescription(lbl);
+        }, () -> {
+            EqStore.EqPreset p = store.getActivePreset();
+            return p != null ? Math.round(p.stereoWidth) : 50;
+        });
+        spatialBox.addView(widthSeek);
+
+        vocalValLbl = makeSpatialLabel("🎤 Vocal Center Focus: 0%");
+        spatialBox.addView(vocalValLbl);
+        vocalSeek = makeSpatialSeek(100, vocalValLbl, "Vocal Center Focus: 0%", progress -> {
+            EqStore.EqPreset p = store.getActivePreset();
+            if (p == null) return;
+            int vf = progress - 50;
+            p.vocalFocus = vf;
+            String lbl = String.format(Locale.US, "🎤 Vocal Center Focus: %+d%%", vf);
+            vocalValLbl.setText(lbl);
+            vocalSeek.setContentDescription(lbl);
+        }, () -> {
+            EqStore.EqPreset p = store.getActivePreset();
+            return p != null ? Math.round(p.vocalFocus + 50f) : 50;
+        });
+        spatialBox.addView(vocalSeek);
+        card.addView(spatialBox, spLp);
+
         // Selectable Limiter Ceiling Row (-0.1 dB Loud / -1.0 dB Safe / -3.0 dB Studio)
         LinearLayout limRow = new LinearLayout(ctx);
         limRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -214,35 +396,34 @@ class MainKnobRackController {
         LinearLayout.LayoutParams lmrLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lmrLp.topMargin = UiStyle.dp(ctx, 8);
-        TextView lcLbl = new TextView(ctx);
-        lcLbl.setText("Ceiling:");
-        lcLbl.setTextColor(UiStyle.TEXT_SECONDARY);
-        lcLbl.setTextSize(11.5f);
+        ceilingLbl = new TextView(ctx);
+        ceilingLbl.setText("Ceiling:");
+        ceilingLbl.setTextColor(UiStyle.TEXT_SECONDARY);
+        ceilingLbl.setTextSize(11.5f);
         LinearLayout.LayoutParams lclLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lclLp.rightMargin = UiStyle.dp(ctx, 6);
-        limRow.addView(lcLbl, lclLp);
+        lclLp.setMarginEnd(UiStyle.dp(ctx, 6));
+        limRow.addView(ceilingLbl, lclLp);
 
         String[] lcNames = new String[]{"-0.1 Loud", "-1.0 Safe", "-3.0 Studio"};
         for (int i = 0; i < 3; i++) {
             final int cm = i;
             limCeilingBtns[i] = UiStyle.makePill(ctx, lcNames[i], i == 1, EqStore.DEFAULT_ACCENT);
             limCeilingBtns[i].setTextSize(10f);
-            limCeilingBtns[i].setPadding(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 4));
+            limCeilingBtns[i].setPaddingRelative(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 4));
             limCeilingBtns[i].setOnClickListener(v -> {
                 if (store.getSettings().presetLocked) { host.showLockedToast(); return; }
                 UiStyle.hapticTick(v, ctx);
                 EqStore.EqPreset p = store.getActivePreset();
                 if (p == null) return;
+                exitSlotBIfComparing();
                 host.pushUndo(p);
                 p.limiterCeilingMode = cm;
                 store.addOrUpdatePreset(p);
                 EqService.startOrRefresh(ctx);
                 host.refreshAllUi(false);
             });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            if (i < 2) lp.rightMargin = UiStyle.dp(ctx, 5);
-            limRow.addView(limCeilingBtns[i], lp);
+            limRow.addView(limCeilingBtns[i], UiStyle.rowLp(1f, i < 2 ? UiStyle.dp(ctx, 5) : 0));
         }
         card.addView(limRow, lmrLp);
 
@@ -254,14 +435,14 @@ class MainKnobRackController {
         brLp.topMargin = UiStyle.dp(ctx, 10);
         brLp.bottomMargin = UiStyle.dp(ctx, 8);
 
-        TextView bLbl = new TextView(ctx);
-        bLbl.setText("Bass Style:");
-        bLbl.setTextColor(UiStyle.TEXT_SECONDARY);
-        bLbl.setTextSize(12f);
+        bassStyleLbl = new TextView(ctx);
+        bassStyleLbl.setText("Bass Style:");
+        bassStyleLbl.setTextColor(UiStyle.TEXT_SECONDARY);
+        bassStyleLbl.setTextSize(12f);
         LinearLayout.LayoutParams blLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        blLp.rightMargin = UiStyle.dp(ctx, 8);
-        bassRow.addView(bLbl, blLp);
+        blLp.setMarginEnd(UiStyle.dp(ctx, 8));
+        bassRow.addView(bassStyleLbl, blLp);
 
         String[] styles = new String[]{"Tight", "Deep", "Boomy"};
         for (int i = 0; i < 3; i++) {
@@ -273,15 +454,14 @@ class MainKnobRackController {
                 UiStyle.hapticTick(v, ctx);
                 EqStore.EqPreset p = store.getActivePreset();
                 if (p == null) return;
+                exitSlotBIfComparing();
                 host.pushUndo(p);
                 p.bassStyle = st;
                 store.addOrUpdatePreset(p);
                 EqService.startOrRefresh(ctx);
                 host.refreshAllUi(false);
             });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            if (i < 2) lp.rightMargin = UiStyle.dp(ctx, 6);
-            bassRow.addView(bassStyleBtns[i], lp);
+            bassRow.addView(bassStyleBtns[i], UiStyle.rowLp(1f, i < 2 ? UiStyle.dp(ctx, 6) : 0));
         }
         card.addView(bassRow, brLp);
 
@@ -293,35 +473,34 @@ class MainKnobRackController {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         rrLp.bottomMargin = UiStyle.dp(ctx, 8);
 
-        TextView rLbl = new TextView(ctx);
-        rLbl.setText("Space:");
-        rLbl.setTextColor(UiStyle.TEXT_SECONDARY);
-        rLbl.setTextSize(11.5f);
+        spaceLbl = new TextView(ctx);
+        spaceLbl.setText("Space:");
+        spaceLbl.setTextColor(UiStyle.TEXT_SECONDARY);
+        spaceLbl.setTextSize(11.5f);
         LinearLayout.LayoutParams rlLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        rlLp.rightMargin = UiStyle.dp(ctx, 6);
-        revRow.addView(rLbl, rlLp);
+        rlLp.setMarginEnd(UiStyle.dp(ctx, 6));
+        revRow.addView(spaceLbl, rlLp);
 
         String[] revLabels = new String[]{"Off", "Studio", "Club", "Hall", "Cabin"};
         for (int i = 0; i < 5; i++) {
             final int rm = i;
             reverbBtns[i] = UiStyle.makePill(ctx, revLabels[i], i == 0, EqStore.DEFAULT_ACCENT);
             reverbBtns[i].setTextSize(10f);
-            reverbBtns[i].setPadding(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 4));
+            reverbBtns[i].setPaddingRelative(UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 6), UiStyle.dp(ctx, 4));
             reverbBtns[i].setOnClickListener(v -> {
                 if (store.getSettings().presetLocked) { host.showLockedToast(); return; }
                 UiStyle.hapticTick(v, ctx);
                 EqStore.EqPreset p = store.getActivePreset();
                 if (p == null) return;
+                exitSlotBIfComparing();
                 host.pushUndo(p);
                 p.reverbMode = rm;
                 store.addOrUpdatePreset(p);
                 EqService.startOrRefresh(ctx);
                 host.refreshAllUi(false);
             });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            if (i < 4) lp.rightMargin = UiStyle.dp(ctx, 4);
-            revRow.addView(reverbBtns[i], lp);
+            revRow.addView(reverbBtns[i], UiStyle.rowLp(1f, i < 4 ? UiStyle.dp(ctx, 4) : 0));
         }
         card.addView(revRow, rrLp);
 
@@ -369,35 +548,84 @@ class MainKnobRackController {
     }
 
     void syncUi(EqStore.EqPreset p, EqStore.Settings s, int accent, boolean active, boolean animate) {
-        UiStyle.stylePill(ctx, loudnessPill, s.autoLoudness, accent);
+        if (knobRackCard != null) {
+            knobRackCard.setBackground(UiStyle.roundRect(UiStyle.SURFACE_CARD, UiStyle.BORDER_SUBTLE, UiStyle.dp(ctx, 1), UiStyle.dp(ctx, 22)));
+        }
+        if (rackTitle != null) rackTitle.setTextColor(UiStyle.TEXT_MUTED);
+        if (ceilingLbl != null) ceilingLbl.setTextColor(UiStyle.TEXT_SECONDARY);
+        if (bassStyleLbl != null) bassStyleLbl.setTextColor(UiStyle.TEXT_SECONDARY);
+        if (spaceLbl != null) spaceLbl.setTextColor(UiStyle.TEXT_SECONDARY);
+
+        int resolvedAccent = UiStyle.resolveAccent(s, p);
+        UiStyle.stylePill(ctx, loudnessPill, s.autoLoudness, resolvedAccent);
         UiStyle.stylePill(ctx, monoPill, s.monoAudio, 0xFFFFB300);
-        UiStyle.stylePill(ctx, autoGainPill, s.autoGain, accent);
-        UiStyle.stylePill(ctx, subCutPill, p.subSonicFilter, accent);
+        UiStyle.stylePill(ctx, autoGainPill, s.autoGain, resolvedAccent);
+        UiStyle.stylePill(ctx, subCutPill, p.subSonicFilter, resolvedAccent);
         UiStyle.stylePill(ctx, warmthPill, p.analogWarmth, 0xFFFF6D00);
-        UiStyle.stylePill(ctx, xfeedPill, p.crossfeed, 0xFF00E5FF);
+        UiStyle.stylePill(ctx, xfeedPill, p.crossfeed || p.crossfeedAmount > 0.5f, 0xFF00E5FF);
         UiStyle.stylePill(ctx, nightPill, p.nightWhisper, 0xFFB388FF);
-        for (int i = 0; i < 3; i++) {
-            UiStyle.stylePill(ctx, limCeilingBtns[i], p.limiterCeilingMode == i, accent);
+        if (crossoverBox != null) {
+            crossoverBox.setVisibility(s.showCrossoverControls ? View.VISIBLE : View.GONE);
+            crossoverLbl.setTextColor(UiStyle.TEXT_SECONDARY);
+            String xoTxt = p.crossoverHz >= 30
+                    ? ("Door HPF Crossover: " + p.crossoverHz + " Hz")
+                    : "Door HPF Crossover: Off";
+            crossoverLbl.setText(xoTxt);
+            crossoverSeek.setContentDescription(xoTxt);
+            UiStyle.stylePill(ctx, exciterPill, p.subExciter, 0xFFFF6D00);
+            syncingCrossover = true;
+            crossoverSeek.setProgress(p.crossoverHz >= 30 ? Math.min(91, p.crossoverHz - 29) : 0);
+            UiStyle.tintSeekBar(crossoverSeek, p.crossoverHz >= 30 ? resolvedAccent : UiStyle.TEXT_MUTED);
+            syncingCrossover = false;
+        }
+        if (spatialBox != null) {
+            spatialBox.setVisibility(s.showSpatialControls ? View.VISIBLE : View.GONE);
+            int cfPct = Math.round(p.crossfeedAmount > 0.5f ? p.crossfeedAmount : (p.crossfeed ? 50f : 0f));
+            int wdPct = Math.round(EqStore.clamp(p.stereoWidth, 0f, 100f));
+            int vfPct = Math.round(EqStore.clamp(p.vocalFocus, -50f, 50f));
+            xfeedValLbl.setTextColor(UiStyle.TEXT_SECONDARY);
+            widthValLbl.setTextColor(UiStyle.TEXT_SECONDARY);
+            vocalValLbl.setTextColor(UiStyle.TEXT_SECONDARY);
+            String cfTxt = cfPct > 0 ? ("🎧 Headphone Crossfeed: " + cfPct + "%") : "🎧 Headphone Crossfeed: Off";
+            String wdTxt = formatWidthLabel(wdPct);
+            String vfTxt = String.format(Locale.US, "🎤 Vocal Center Focus: %+d%%", vfPct);
+            xfeedValLbl.setText(cfTxt);
+            widthValLbl.setText(wdTxt);
+            vocalValLbl.setText(vfTxt);
+            xfeedSeek.setContentDescription(cfTxt);
+            widthSeek.setContentDescription(wdTxt);
+            vocalSeek.setContentDescription(vfTxt);
+            syncingSpatial = true;
+            xfeedSeek.setProgress(cfPct);
+            widthSeek.setProgress(wdPct);
+            vocalSeek.setProgress(vfPct + 50);
+            UiStyle.tintSeekBar(xfeedSeek, cfPct > 0 ? 0xFF00E5FF : UiStyle.TEXT_MUTED);
+            UiStyle.tintSeekBar(widthSeek, wdPct != 50 ? resolvedAccent : UiStyle.TEXT_MUTED);
+            UiStyle.tintSeekBar(vocalSeek, vfPct != 0 ? resolvedAccent : UiStyle.TEXT_MUTED);
+            syncingSpatial = false;
         }
         for (int i = 0; i < 3; i++) {
-            UiStyle.stylePill(ctx, bassStyleBtns[i], p.bassStyle == i, accent);
+            UiStyle.stylePill(ctx, limCeilingBtns[i], p.limiterCeilingMode == i, resolvedAccent);
+        }
+        for (int i = 0; i < 3; i++) {
+            UiStyle.stylePill(ctx, bassStyleBtns[i], p.bassStyle == i, resolvedAccent);
         }
         for (int i = 0; i < 5; i++) {
-            UiStyle.stylePill(ctx, reverbBtns[i], p.reverbMode == i, accent);
+            UiStyle.stylePill(ctx, reverbBtns[i], p.reverbMode == i, resolvedAccent);
         }
 
         knobBass.setValue(p.bassBoost, animate);
-        knobBass.setStyle(accent, active, s.presetLocked);
+        knobBass.setStyle(resolvedAccent, active, s.presetLocked);
         knobPunch.setValue(p.punchMbc, animate);
-        knobPunch.setStyle(accent, active, s.presetLocked);
+        knobPunch.setStyle(resolvedAccent, active, s.presetLocked);
         knobPreamp.setValue(p.preampDb, animate);
-        knobPreamp.setStyle(accent, active, s.presetLocked);
+        knobPreamp.setStyle(resolvedAccent, active, s.presetLocked);
         knobLimiter.setValue(p.limiter, animate);
-        knobLimiter.setStyle(accent, active, s.presetLocked);
+        knobLimiter.setStyle(resolvedAccent, active, s.presetLocked);
         knobVirt.setValue(p.virtualizer, animate);
-        knobVirt.setStyle(accent, active, s.presetLocked);
+        knobVirt.setStyle(resolvedAccent, active, s.presetLocked);
         knobBalance.setValue(p.balance, animate);
-        knobBalance.setStyle(accent, active, s.presetLocked);
+        knobBalance.setStyle(resolvedAccent, active, s.presetLocked);
     }
 
     private RotaryKnobView makeKnob(String title, float min, float max, float def,
@@ -405,6 +633,7 @@ class MainKnobRackController {
         RotaryKnobView k = new RotaryKnobView(ctx);
         k.configure(title, min, max, def, bipolar, fmt, new RotaryKnobView.Listener() {
             @Override public void onValueChanging(float value) {
+                exitSlotBIfComparing();
                 host.ensureDragSnapshot();
                 setter.set(value);
                 applyDragThrottled();
@@ -433,5 +662,71 @@ class MainKnobRackController {
         lp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
         lp.setMargins(UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 4));
         grid.addView(knob, lp);
+    }
+
+    private interface IntSetter { void set(int v); }
+    private interface IntGetter { int get(); }
+
+    private TextView makeSpatialLabel(String text) {
+        TextView tv = new TextView(ctx);
+        tv.setText(text);
+        tv.setTextColor(UiStyle.TEXT_SECONDARY);
+        tv.setTextSize(11f);
+        tv.setPadding(0, UiStyle.dp(ctx, 4), 0, 0);
+        return tv;
+    }
+
+    private static String formatWidthLabel(int pct) {
+        if (pct == 50) return "🌌 3D Stereo Stage Width: 50% (Natural)";
+        if (pct < 50) return "🌌 3D Stereo Stage Width: " + pct + "% (Focused)";
+        return "🌌 3D Stereo Stage Width: " + pct + "% (Wide 3D)";
+    }
+
+    private SeekBar makeSpatialSeek(int max, TextView labelView, String initialDesc,
+                                    IntSetter setter, IntGetter revertGetter) {
+        SeekBar sb = new SeekBar(ctx);
+        sb.setId(View.generateViewId());
+        sb.setMax(max);
+        sb.setContentDescription(initialDesc);
+        if (labelView != null) labelView.setLabelFor(sb.getId());
+        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (!fromUser || syncingSpatial) return;
+                if (store.getSettings().presetLocked) {
+                    cancelPendingDrags();
+                    host.clearDragSnapshot();
+                    host.showLockedToast();
+                    syncingSpatial = true;
+                    seekBar.setProgress(revertGetter.get());
+                    syncingSpatial = false;
+                    return;
+                }
+                exitSlotBIfComparing();
+                host.ensureDragSnapshot();
+                setter.set(progress);
+                applyDragThrottled();
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+                if (store.getSettings().presetLocked) {
+                    cancelPendingDrags();
+                    host.clearDragSnapshot();
+                    return;
+                }
+                flushDragApply();
+                host.commitDragSnapshot();
+                host.resetMorphPadBase();
+                EqStore.EqPreset p = store.getActivePreset();
+                if (p != null) {
+                    store.addOrUpdatePreset(p);
+                    EqService.startOrRefresh(ctx);
+                }
+                host.refreshUndoRedoPills();
+                host.refreshTelemetry();
+            }
+        });
+        return sb;
     }
 }

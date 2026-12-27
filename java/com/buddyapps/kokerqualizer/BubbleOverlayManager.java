@@ -5,18 +5,25 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.view.WindowMetrics;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+
+import java.util.List;
 
 /**
  * Manages the system-wide floating 3D Crystal Orb overlay window, drag/snap/dismiss
@@ -41,10 +48,16 @@ public class BubbleOverlayManager {
 
     private volatile boolean shown = false;
     private boolean expanded = false;
-    private long lastCollapseMs = 0;
-    private long lastOrbTapMs = 0;
+    private long lastCollapseMs = 0L;
+    private long lastOrbTapMs = 0L;
     private int currentOrbPx = 0;
     private boolean currentTucked = false;
+
+    private Runnable activeLongPressTask;
+    private final Runnable showDismissTask = this::showDismissZone;
+
+    private final Rect screenBounds = new Rect();
+    private final Rect screenInsets = new Rect();
 
     private final Runnable idleFadeTask = new Runnable() {
         @Override
@@ -84,13 +97,37 @@ public class BubbleOverlayManager {
             @Override
             public void onPopupContentPopulated(boolean eqActive) {
                 if (orbView != null) {
-                    EqStore.Settings s = EqStore.get(ctx).getSettings();
-                    orbView.updateVisual(EqStore.DEFAULT_ACCENT, eqActive, expanded, s.orbLetter, s.orbBeatReactive);
+                    updateOrbVisual(eqActive);
                     orbView.setAlpha(1.0f);
                     handler.removeCallbacks(idleFadeTask);
                 }
             }
         });
+    }
+
+    private void readScreenMetrics(Rect outBounds, Rect outInsets) {
+        if (Build.VERSION.SDK_INT >= 30 && wm != null) {
+            WindowMetrics metrics = wm.getCurrentWindowMetrics();
+            outBounds.set(metrics.getBounds());
+            android.graphics.Insets sys = metrics.getWindowInsets().getInsetsIgnoringVisibility(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            outInsets.set(sys.left, sys.top, sys.right, sys.bottom);
+        } else {
+            DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+            outBounds.set(0, 0, dm.widthPixels, dm.heightPixels);
+            outInsets.set(0, UiStyle.dp(ctx, 36), 0, UiStyle.dp(ctx, 48));
+        }
+    }
+
+    private void updateOrbVisual(boolean eqActive) {
+        if (orbView == null) return;
+        EqStore store = EqStore.get(ctx);
+        EqStore.Settings s = store.getSettings();
+        UiStyle.applyTheme(s.appTheme);
+        EqStore.EqPreset activePreset = store.getActivePreset();
+        int resolvedAccent = UiStyle.resolveAccent(s, activePreset);
+        orbView.setDoubleTapAction(s.orbDoubleTapAction);
+        orbView.updateVisual(resolvedAccent, eqActive, expanded, s.orbLetter, s.orbBeatReactive, s.orbTheme);
     }
 
     public boolean isShown() { return shown; }
@@ -131,6 +168,22 @@ public class BubbleOverlayManager {
                 && ctx.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
     }
 
+    private int restingEdgeX(boolean rightEdge, int orbSize, boolean tucked, Rect bounds, Rect insets) {
+        int tuckShift = tucked ? Math.round(orbSize * 0.42f) : -UiStyle.dp(ctx, 2);
+        if (rightEdge) {
+            int usableRight = tucked ? bounds.width() : (bounds.width() - insets.right);
+            return usableRight - orbSize + tuckShift;
+        }
+        int usableLeft = tucked ? 0 : insets.left;
+        return usableLeft - tuckShift;
+    }
+
+    private int clampOrbY(int y, int orbSize, Rect bounds, Rect insets) {
+        int minY = Math.max(UiStyle.dp(ctx, 36), insets.top + UiStyle.dp(ctx, 8));
+        int maxY = Math.max(minY, bounds.height() - orbSize - Math.max(UiStyle.dp(ctx, 24), insets.bottom + UiStyle.dp(ctx, 8)));
+        return Math.max(minY, Math.min(maxY, y));
+    }
+
     private void bumpOrbActivity() {
         handler.removeCallbacks(idleFadeTask);
         if (orbView != null) {
@@ -146,20 +199,25 @@ public class BubbleOverlayManager {
         runOnMain(() -> {
             if (!shown || orbView == null || orbParams == null || wm == null) return;
             if (orbSnapAnim != null) { orbSnapAnim.cancel(); orbSnapAnim = null; }
+            handler.removeCallbacks(singleTapOpenTask);
+            handler.removeCallbacks(showDismissTask);
+            if (activeLongPressTask != null) handler.removeCallbacks(activeLongPressTask);
             hideDismissZone();
             if (expanded) collapsePopup();
-            DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+            readScreenMetrics(screenBounds, screenInsets);
             EqStore.Settings s = EqStore.get(ctx).getSettings();
             int orbSize = computeOrbSizePx(s);
             currentOrbPx = orbSize;
             currentTucked = isTuckedLandscape(s);
             orbParams.width = orbSize;
             orbParams.height = orbSize;
-            int tuckShift = currentTucked ? Math.round(orbSize * 0.42f) : -UiStyle.dp(ctx, 2);
-            orbParams.x = s.bubbleRightEdge ? (dm.widthPixels - orbSize + tuckShift) : -tuckShift;
-            orbParams.y = Math.max(UiStyle.dp(ctx, 48),
-                    Math.min(dm.heightPixels - orbSize - UiStyle.dp(ctx, 48), orbParams.y));
-            try { wm.updateViewLayout(orbView, orbParams); } catch (Throwable ignored) {}
+            orbParams.x = restingEdgeX(s.bubbleRightEdge, orbSize, currentTucked, screenBounds, screenInsets);
+            orbParams.y = clampOrbY(orbParams.y, orbSize, screenBounds, screenInsets);
+            try {
+                wm.updateViewLayout(orbView, orbParams);
+            } catch (Throwable t) {
+                KokerLog.w(TAG, "could not reposition orb on config change", t);
+            }
             refreshUi();
         });
     }
@@ -167,13 +225,14 @@ public class BubbleOverlayManager {
     public void show() {
         runOnMain(() -> {
             if (shown || wm == null || !canDraw(ctx)) return;
-            DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+            readScreenMetrics(screenBounds, screenInsets);
             EqStore.Settings s = EqStore.get(ctx).getSettings();
             int orbSize = computeOrbSizePx(s);
             currentOrbPx = orbSize;
             currentTucked = isTuckedLandscape(s);
 
             orbView = new BubbleOrbView(ctx);
+            orbView.setOnClickListener(view -> togglePopup());
             orbParams = new WindowManager.LayoutParams(
                     orbSize, orbSize,
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -181,10 +240,8 @@ public class BubbleOverlayManager {
                             | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                     PixelFormat.TRANSLUCENT);
             orbParams.gravity = Gravity.TOP | Gravity.START;
-            int tuckShift = currentTucked ? Math.round(orbSize * 0.42f) : -UiStyle.dp(ctx, 2);
-            orbParams.x = s.bubbleRightEdge ? (dm.widthPixels - orbSize + tuckShift) : -tuckShift;
-            orbParams.y = Math.max(UiStyle.dp(ctx, 70),
-                    Math.min(dm.heightPixels - orbSize - UiStyle.dp(ctx, 80), s.bubbleY));
+            orbParams.x = restingEdgeX(s.bubbleRightEdge, orbSize, currentTucked, screenBounds, screenInsets);
+            orbParams.y = clampOrbY(s.bubbleY, orbSize, screenBounds, screenInsets);
 
             attachOrbTouch(orbView);
             try {
@@ -194,6 +251,7 @@ public class BubbleOverlayManager {
                 bumpOrbActivity();
             } catch (Throwable t) {
                 shown = false;
+                orbView = null;
                 KokerLog.w(TAG, "overlay window could not be added", t);
             }
         });
@@ -204,7 +262,16 @@ public class BubbleOverlayManager {
             boolean wasShown = shown;
             shown = false;
             if (orbSnapAnim != null) { orbSnapAnim.cancel(); orbSnapAnim = null; }
-            handler.removeCallbacksAndMessages(null);
+            // Cancel only orb/popup delayed tasks so queued runOnMain() commands (e.g. a subsequent show()) stay intact.
+            handler.removeCallbacks(idleFadeTask);
+            handler.removeCallbacks(singleTapOpenTask);
+            handler.removeCallbacks(nowPlayingTick);
+            handler.removeCallbacks(showDismissTask);
+            if (activeLongPressTask != null) {
+                handler.removeCallbacks(activeLongPressTask);
+                activeLongPressTask = null;
+            }
+            popupCtrl.cancelPendingTasks();
             collapsePopup();
             hideDismissZone();
             if (wasShown && orbView != null && wm != null) {
@@ -230,16 +297,17 @@ public class BubbleOverlayManager {
             if (orbView != null && orbParams != null && wm != null && (desiredSize != currentOrbPx || desiredTucked != currentTucked)) {
                 currentOrbPx = desiredSize;
                 currentTucked = desiredTucked;
-                DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+                readScreenMetrics(screenBounds, screenInsets);
                 orbParams.width = desiredSize;
                 orbParams.height = desiredSize;
-                int tuckShift = desiredTucked ? Math.round(desiredSize * 0.42f) : -UiStyle.dp(ctx, 2);
-                orbParams.x = s.bubbleRightEdge ? (dm.widthPixels - desiredSize + tuckShift) : -tuckShift;
+                orbParams.x = restingEdgeX(s.bubbleRightEdge, desiredSize, desiredTucked, screenBounds, screenInsets);
+                orbParams.y = clampOrbY(orbParams.y, desiredSize, screenBounds, screenInsets);
                 try { wm.updateViewLayout(orbView, orbParams); } catch (Throwable ignored) {}
             }
 
             if (orbView != null) {
-                orbView.updateVisual(EqStore.DEFAULT_ACCENT, active, expanded, s.orbLetter, s.orbBeatReactive);
+                updateOrbVisual(active);
+                orbView.wakeAnimationIfInteractive();
                 if (!s.orbAutoFade) {
                     handler.removeCallbacks(idleFadeTask);
                     orbView.animate().cancel();
@@ -257,12 +325,28 @@ public class BubbleOverlayManager {
         final float[] downRawY = new float[1];
         final int[] startX = new int[1];
         final int[] startY = new int[1];
+        final long[] downAtMs = new long[1];
         final boolean[] moved = new boolean[1];
+        final boolean[] longPressFired = new boolean[1];
         final int slop = UiStyle.dp(ctx, 8);
+        final float flickMinPx = UiStyle.dpf(ctx, 52f);
+
+        final Runnable longPressTask = () -> {
+            if (!shown || moved[0] || expanded) return;
+            EqStore.Settings st = EqStore.get(ctx).getSettingsSnapshot();
+            if (!st.orbLongPressEnabled) return;
+            longPressFired[0] = true;
+            handler.removeCallbacks(singleTapOpenTask);
+            if (orbView != null) UiStyle.hapticTick(orbView, ctx);
+            runOrbLongPressShortcut(st.orbLongPressAction);
+        };
+        activeLongPressTask = longPressTask;
 
         v.setOnTouchListener((view, e) -> {
             if (!shown || orbView == null || orbParams == null || wm == null) return false;
-            DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+            readScreenMetrics(screenBounds, screenInsets);
+            int screenW = screenBounds.width();
+            int screenH = screenBounds.height();
             int orbSize = currentOrbPx > 0 ? currentOrbPx : UiStyle.dp(ctx, 74);
             int action = e.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
@@ -272,60 +356,113 @@ public class BubbleOverlayManager {
                 downRawY[0] = e.getRawY();
                 startX[0] = orbParams.x;
                 startY[0] = orbParams.y;
+                downAtMs[0] = SystemClock.uptimeMillis();
                 moved[0] = false;
+                longPressFired[0] = false;
+                handler.removeCallbacks(longPressTask);
+                handler.removeCallbacks(showDismissTask);
+                if (!expanded && EqStore.get(ctx).getSettingsSnapshot().orbLongPressEnabled) {
+                    handler.postDelayed(longPressTask, 600L);
+                }
                 return true;
             } else if (action == MotionEvent.ACTION_MOVE) {
+                if (longPressFired[0]) {
+                    return true; // Never drag or strand the orb mid-screen after a long-press shortcut fired
+                }
                 float dx = e.getRawX() - downRawX[0];
                 float dy = e.getRawY() - downRawY[0];
                 if (!moved[0] && (Math.abs(dx) > slop || Math.abs(dy) > slop)) {
                     moved[0] = true;
+                    handler.removeCallbacks(longPressTask);
                     handler.removeCallbacks(singleTapOpenTask);
                     if (expanded) collapsePopup();
-                    showDismissZone();
+                    EqStore.Settings st = EqStore.get(ctx).getSettingsSnapshot();
+                    if (st.orbFlickEnabled) {
+                        long remaining = 260L - (SystemClock.uptimeMillis() - downAtMs[0]);
+                        if (remaining > 0L) {
+                            handler.removeCallbacks(showDismissTask);
+                            handler.postDelayed(showDismissTask, remaining);
+                        } else {
+                            showDismissZone();
+                        }
+                    } else {
+                        showDismissZone();
+                    }
                 }
                 if (moved[0]) {
                     orbParams.x = Math.round(startX[0] + dx);
-                    orbParams.y = Math.max(UiStyle.dp(ctx, 36),
-                            Math.min(dm.heightPixels - orbSize - UiStyle.dp(ctx, 24), Math.round(startY[0] + dy)));
+                    orbParams.y = clampOrbY(Math.round(startY[0] + dy), orbSize, screenBounds, screenInsets);
                     try { wm.updateViewLayout(orbView, orbParams); } catch (Throwable ignored) {}
                 }
                 return true;
-            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            } else if (action == MotionEvent.ACTION_CANCEL) {
+                handler.removeCallbacks(longPressTask);
+                handler.removeCallbacks(showDismissTask);
                 hideDismissZone();
                 bumpOrbActivity();
+                longPressFired[0] = false;
+                if (moved[0]) {
+                    orbParams.y = startY[0];
+                    try { wm.updateViewLayout(orbView, orbParams); } catch (Throwable ignored) {}
+                    animateOrbX(orbParams.x, startX[0]);
+                }
+                moved[0] = false;
+                return true;
+            } else if (action == MotionEvent.ACTION_UP) {
+                handler.removeCallbacks(longPressTask);
+                handler.removeCallbacks(showDismissTask);
+                hideDismissZone();
+                bumpOrbActivity();
+                if (longPressFired[0]) {
+                    longPressFired[0] = false;
+                    return true;
+                }
                 if (!moved[0]) {
                     UiStyle.hapticTick(view, ctx);
                     int dtAction = EqStore.get(ctx).getSettings().orbDoubleTapAction;
                     if (dtAction == EqStore.ORB_DT_POPUP || expanded) {
-                        togglePopup();
+                        view.performClick();
                     } else {
-                        long now = System.currentTimeMillis();
-                        if (now - lastOrbTapMs < 290) {
-                            lastOrbTapMs = 0;
+                        long now = SystemClock.uptimeMillis();
+                        if (now - lastOrbTapMs < 290L) {
+                            lastOrbTapMs = 0L;
                             handler.removeCallbacks(singleTapOpenTask);
                             runOrbDoubleTapShortcut(dtAction);
                         } else {
                             lastOrbTapMs = now;
                             handler.removeCallbacks(singleTapOpenTask);
-                            handler.postDelayed(singleTapOpenTask, 250);
+                            handler.postDelayed(singleTapOpenTask, 250L);
                         }
                     }
                 } else {
-                    boolean inDismissZone = (orbParams.y > dm.heightPixels - UiStyle.dp(ctx, 145))
-                            && Math.abs((orbParams.x + orbSize * 0.5f) - dm.widthPixels * 0.5f) < UiStyle.dp(ctx, 85);
+                    EqStore.Settings s = EqStore.get(ctx).getSettings();
+                    long elapsed = SystemClock.uptimeMillis() - downAtMs[0];
+                    // Evaluate flick gestures BEFORE dismiss zone so quick downward flicks never disable the orb.
+                    int flickDir = s.orbFlickEnabled
+                            ? EqStore.classifyOrbFlick(e.getRawX() - downRawX[0], e.getRawY() - downRawY[0], elapsed, flickMinPx)
+                            : EqStore.ORB_FLICK_NONE;
+                    if (flickDir != EqStore.ORB_FLICK_NONE) {
+                        UiStyle.hapticTick(view, ctx);
+                        orbParams.y = startY[0];
+                        try { wm.updateViewLayout(orbView, orbParams); } catch (Throwable ignored) {}
+                        animateOrbX(orbParams.x, startX[0]);
+                        runOrbFlickShortcut(flickDir, s);
+                        return true;
+                    }
+                    int dismissTop = screenH - Math.max(UiStyle.dp(ctx, 145), screenInsets.bottom + UiStyle.dp(ctx, 110));
+                    boolean inDismissZone = (orbParams.y > dismissTop)
+                            && Math.abs((orbParams.x + orbSize * 0.5f) - screenW * 0.5f) < UiStyle.dp(ctx, 85);
                     if (inDismissZone) {
                         UiStyle.hapticTick(view, ctx);
-                        EqStore.get(ctx).updateSettings(s -> s.bubbleEnabled = false);
+                        EqStore.get(ctx).updateSettings(st -> st.bubbleEnabled = false);
                         hide();
                         Intent b = new Intent(EqService.ACTION_STATE_BROADCAST);
                         b.setPackage(ctx.getPackageName());
                         ctx.sendBroadcast(b);
                         return true;
                     }
-                    EqStore.Settings s = EqStore.get(ctx).getSettings();
-                    boolean snapRight = (orbParams.x + orbSize * 0.5f) >= dm.widthPixels * 0.5f;
-                    int tuckShift = isTuckedLandscape(s) ? Math.round(orbSize * 0.42f) : -UiStyle.dp(ctx, 2);
-                    int targetX = snapRight ? (dm.widthPixels - orbSize + tuckShift) : -tuckShift;
+                    boolean snapRight = (orbParams.x + orbSize * 0.5f) >= screenW * 0.5f;
+                    int targetX = restingEdgeX(snapRight, orbSize, isTuckedLandscape(s), screenBounds, screenInsets);
                     animateOrbX(orbParams.x, targetX);
                     final boolean snapRightEdge = snapRight;
                     final int restY = orbParams.y;
@@ -340,20 +477,124 @@ public class BubbleOverlayManager {
         });
     }
 
+    private void runOrbFlickShortcut(int flickDir, EqStore.Settings s) {
+        if (flickDir == EqStore.ORB_FLICK_RIGHT || flickDir == EqStore.ORB_FLICK_LEFT) {
+            int dir = (flickDir == EqStore.ORB_FLICK_RIGHT) ? 1 : -1;
+            if (s.orbFlickHorizMode == 1) {
+                stepPreset(dir);
+            } else if (s.orbFlickHorizMode == 2) {
+                adjustMediaVolume(dir);
+            } else {
+                popupCtrl.dispatchMediaControl(dir);
+            }
+        } else if (flickDir == EqStore.ORB_FLICK_UP || flickDir == EqStore.ORB_FLICK_DOWN) {
+            boolean up = (flickDir == EqStore.ORB_FLICK_UP);
+            if (s.orbFlickVertMode == 1) {
+                if (up) toggleBassBoost();
+                else toggleHighwayBoost();
+            } else if (s.orbFlickVertMode == 2) {
+                if (up) launchActivity(CarModeActivity.class);
+                else launchActivity(MainActivity.class);
+            } else {
+                if (up) popupCtrl.dispatchMediaControl(0);
+                else toggleEqEnabled();
+            }
+        }
+    }
+
+    private void runOrbLongPressShortcut(int lpAction) {
+        switch (lpAction) {
+            case EqStore.ORB_LP_TOGGLE_EQ:
+                toggleEqEnabled();
+                break;
+            case EqStore.ORB_LP_CYCLE_PRESET:
+                stepPreset(1);
+                break;
+            case EqStore.ORB_LP_CAR_MODE:
+                launchActivity(CarModeActivity.class);
+                break;
+            case EqStore.ORB_LP_BASS_BOOST:
+                toggleBassBoost();
+                break;
+            case EqStore.ORB_LP_PLAY_PAUSE:
+            default:
+                popupCtrl.dispatchMediaControl(0);
+                break;
+        }
+    }
+
+    private void toggleEqEnabled() {
+        EqStore store = EqStore.get(ctx);
+        store.updateSettings(s -> s.eqEnabled = !s.eqEnabled);
+        EqEngine.get(ctx).triggerSmoothRamp();
+        EqService.startOrRefresh(ctx);
+    }
+
+    private void toggleHighwayBoost() {
+        EqStore store = EqStore.get(ctx);
+        store.updateSettings(s -> s.highwayBoost = !s.highwayBoost);
+        EqService.startOrRefresh(ctx);
+    }
+
+    private void toggleBassBoost() {
+        EqStore store = EqStore.get(ctx);
+        if (store.getSettingsSnapshot().presetLocked) {
+            KokerStatus.show(ctx, R.string.status_preset_locked);
+            return;
+        }
+        EqStore.EqPreset p = store.getActivePreset();
+        if (p == null) return;
+        p.bassBoost = p.bassBoost > 10f ? 0f : 60f;
+        store.addOrUpdatePreset(p);
+        EqService.startOrRefresh(ctx);
+    }
+
+    private void stepPreset(int delta) {
+        EqStore store = EqStore.get(ctx);
+        List<EqStore.EqPreset> list = store.getPresets();
+        if (list == null || list.size() <= 1) return;
+        String activeId = store.getSettingsSnapshot().activePresetId;
+        int cur = 0;
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).id.equals(activeId)) { cur = i; break; }
+        }
+        int next = ((cur + delta) % list.size() + list.size()) % list.size();
+        store.setActivePreset(list.get(next).id);
+        EqEngine.get(ctx).setAbFlatCompare(false);
+        EqEngine.get(ctx).triggerSmoothRamp();
+        EqService.startOrRefresh(ctx);
+    }
+
+    private void adjustMediaVolume(int dir) {
+        try {
+            AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC,
+                        dir > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER,
+                        AudioManager.FLAG_SHOW_UI);
+            }
+        } catch (Throwable t) {
+            KokerLog.w(TAG, "could not adjust media volume from orb", t);
+        }
+    }
+
+    private void launchActivity(Class<?> cls) {
+        try {
+            Intent i = new Intent(ctx, cls);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            ctx.startActivity(i);
+        } catch (Throwable t) {
+            KokerLog.w(TAG, "could not launch " + cls.getSimpleName() + " from orb", t);
+        }
+    }
+
     private void runOrbDoubleTapShortcut(int dtAction) {
         if (dtAction == EqStore.ORB_DT_NEXT) {
             popupCtrl.dispatchMediaControl(1);
         } else if (dtAction == EqStore.ORB_DT_TOGGLE_EQ) {
-            EqStore store = EqStore.get(ctx);
-            store.updateSettings(s -> s.eqEnabled = !s.eqEnabled);
-            EqEngine.get(ctx).triggerSmoothRamp();
-            EqService.startOrRefresh(ctx);
+            toggleEqEnabled();
         } else if (dtAction == EqStore.ORB_DT_CAR) {
-            try {
-                Intent i = new Intent(ctx, CarModeActivity.class);
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                ctx.startActivity(i);
-            } catch (Throwable ignored) {}
+            launchActivity(CarModeActivity.class);
         }
     }
 
@@ -371,7 +612,8 @@ public class BubbleOverlayManager {
     }
 
     private void showDismissZone() {
-        if (dismissZoneView != null || wm == null) return;
+        if (dismissZoneView != null || wm == null || !shown) return;
+        readScreenMetrics(screenBounds, screenInsets);
         TextView tv = new TextView(ctx);
         tv.setText("✕  Drop to Hide Bubble");
         tv.setTextColor(0xFFFF5252);
@@ -389,8 +631,13 @@ public class BubbleOverlayManager {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
                 PixelFormat.TRANSLUCENT);
         dismissParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        dismissParams.y = UiStyle.dp(ctx, 56);
-        try { wm.addView(dismissZoneView, dismissParams); } catch (Throwable ignored) {}
+        dismissParams.y = Math.max(UiStyle.dp(ctx, 56), screenInsets.bottom + UiStyle.dp(ctx, 24));
+        try {
+            wm.addView(dismissZoneView, dismissParams);
+        } catch (Throwable t) {
+            dismissZoneView = null;
+            KokerLog.w(TAG, "dismiss zone overlay could not be added", t);
+        }
     }
 
     private void hideDismissZone() {
@@ -405,16 +652,18 @@ public class BubbleOverlayManager {
             collapsePopup();
         } else {
             // Prevent ACTION_OUTSIDE + orb ACTION_UP bounce when tapping the orb to close
-            if (System.currentTimeMillis() - lastCollapseMs < 350) return;
+            if (SystemClock.uptimeMillis() - lastCollapseMs < 350L) return;
             expandPopup();
         }
     }
 
     private void expandPopup() {
         if (expanded || wm == null || !shown) return;
-        DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
-        int cardW = Math.min(dm.widthPixels - UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 340));
-        int maxH = dm.heightPixels - UiStyle.dp(ctx, 100);
+        readScreenMetrics(screenBounds, screenInsets);
+        int usableW = Math.max(UiStyle.dp(ctx, 240), screenBounds.width() - screenInsets.left - screenInsets.right);
+        int usableH = Math.max(UiStyle.dp(ctx, 240), screenBounds.height() - screenInsets.top - screenInsets.bottom);
+        int cardW = Math.min(usableW - UiStyle.dp(ctx, 24), UiStyle.dp(ctx, 340));
+        int maxH = Math.max(UiStyle.dp(ctx, 200), usableH - UiStyle.dp(ctx, 40));
 
         LinearLayout card = popupCtrl.buildPopupCard(maxH);
         popupParams = new WindowManager.LayoutParams(
@@ -453,13 +702,13 @@ public class BubbleOverlayManager {
         if (card != null && wm != null) {
             try { wm.removeView(card); } catch (Throwable ignored) {}
         }
-        if (expanded) lastCollapseMs = System.currentTimeMillis();
+        if (expanded) lastCollapseMs = SystemClock.uptimeMillis();
         popupCtrl.reset();
         expanded = false;
         if (orbView != null && shown) {
             EqStore.Settings s = EqStore.get(ctx).getSettings();
             boolean active = s.eqEnabled && !EqEngine.get(ctx).isAbFlatCompare();
-            orbView.updateVisual(EqStore.DEFAULT_ACCENT, active, false, s.orbLetter, s.orbBeatReactive);
+            updateOrbVisual(active);
             bumpOrbActivity();
         }
     }

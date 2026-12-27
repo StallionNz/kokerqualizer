@@ -7,13 +7,19 @@ import android.content.Context;
 import android.content.Intent;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
+import android.widget.Spinner;
 import android.widget.TextView;
 
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -24,8 +30,9 @@ class PresetPanels {
 
     static View buildPresetsPanel(Context ctx, DrawerPanels.Host host, boolean[] favOnlyRef, String[] searchRef) {
         EqStore store = EqStore.get(ctx);
+        EqStore.Settings settings = store.getSettings();
         EqStore.EqPreset active = store.getActivePreset();
-        int accent = active != null ? active.accentColor : UiStyle.ACCENT_GREEN;
+        int accent = UiStyle.resolveAccent(settings, active);
 
         LinearLayout wrap = new LinearLayout(ctx);
         wrap.setOrientation(LinearLayout.VERTICAL);
@@ -44,13 +51,28 @@ class PresetPanels {
 
         actions.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
 
+        int leftGap = UiStyle.dp(ctx, 6);
+        if (settings.showPresetPowerTools) {
+            TextView blendBtn = UiStyle.makePill(ctx, "🧬 Blend", false, accent);
+            blendBtn.setOnClickListener(v -> {
+                UiStyle.hapticTick(v, ctx);
+                showBlendPresetsDialog(ctx, store, host);
+            });
+            actions.addView(blendBtn, UiStyle.wrapLp(0, leftGap));
+        }
+
         TextView saveNew = UiStyle.makePill(ctx, "+ Save As", true, accent);
         saveNew.setOnClickListener(v -> showSaveAsDialog(ctx, store, active, host));
         actions.addView(saveNew);
 
         TextView restoreBtn = UiStyle.makePill(ctx, "↺ Factory", false, accent);
-        restoreBtn.setOnClickListener(v -> DrawerPanels.showRestoreFactoryDialog(ctx, store, host));
-        int leftGap = UiStyle.dp(ctx, 6);
+        restoreBtn.setOnClickListener(v -> {
+            if (store.getSettings().presetLocked) {
+                KokerStatus.show(ctx, R.string.status_preset_locked);
+                return;
+            }
+            DrawerPanels.showRestoreFactoryDialog(ctx, store, host);
+        });
         actions.addView(restoreBtn, UiStyle.wrapLp(leftGap, 0));
         wrap.addView(actions);
 
@@ -80,7 +102,7 @@ class PresetPanels {
         srLp.topMargin = UiStyle.dp(ctx, 10);
         wrap.addView(searchRow, srLp);
 
-        // Row 1: JSON Export / Import / 1-Tap Downloads Backup
+        // Row 1: JSON Export / Import
         LinearLayout ioRow = new LinearLayout(ctx);
         ioRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams ioLp = new LinearLayout.LayoutParams(
@@ -92,14 +114,26 @@ class PresetPanels {
         expBtn.setOnClickListener(v -> host.requestExportJson());
         TextView impBtn = UiStyle.makePill(ctx, "Import JSON", false, accent);
         impBtn.setOnClickListener(v -> host.requestImportJson());
-        TextView dlBakBtn = UiStyle.makePill(ctx, "⬇ Backup", false, accent);
-        dlBakBtn.setOnClickListener(v -> DrawerPanels.saveBackupToDownloads(ctx, store));
 
         int pGapPx = UiStyle.dp(ctx, 6);
         ioRow.addView(expBtn, UiStyle.rowLp(1f, pGapPx));
-        ioRow.addView(impBtn, UiStyle.rowLp(1f, pGapPx));
-        ioRow.addView(dlBakBtn, UiStyle.rowLp(1f, 0));
+        ioRow.addView(impBtn, UiStyle.rowLp(1f, 0));
         wrap.addView(ioRow, ioLp);
+
+        // Row 2: Dry-Run Validate Backup / 1-Tap Downloads Backup
+        LinearLayout valRow = new LinearLayout(ctx);
+        valRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams valLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        valLp.bottomMargin = UiStyle.dp(ctx, 6);
+
+        TextView valBtn = UiStyle.makePill(ctx, ctx.getString(R.string.preset_validate_backup), false, accent);
+        valBtn.setOnClickListener(v -> host.requestValidateJson());
+        TextView dlBakBtn = UiStyle.makePill(ctx, "⬇ Backup", false, accent);
+        dlBakBtn.setOnClickListener(v -> DrawerPanels.saveBackupToDownloads(ctx, store));
+        valRow.addView(valBtn, UiStyle.rowLp(1f, pGapPx));
+        valRow.addView(dlBakBtn, UiStyle.rowLp(1f, 0));
+        wrap.addView(valRow, valLp);
 
         // Row 2: Short Copy/Paste Preset Share Codes
         LinearLayout codeRow = new LinearLayout(ctx);
@@ -117,8 +151,14 @@ class PresetPanels {
                 if (cm != null) {
                     cm.setPrimaryClip(ClipData.newPlainText("Kokerqualizer Preset", code));
                     KokerStatus.show(ctx, ctx.getString(R.string.status_preset_copied, active.name));
+                } else {
+                    KokerLog.w("PresetPanels", "clipboard service missing");
+                    KokerStatus.show(ctx, R.string.status_preset_code_invalid);
                 }
-            } catch (Throwable ignored) {}
+            } catch (Throwable t) {
+                KokerLog.w("PresetPanels", "clipboard copy failed", t);
+                KokerStatus.show(ctx, R.string.status_preset_code_invalid);
+            }
         });
         TextView pasteCodeBtn = UiStyle.makePill(ctx, "📥 Paste Code", false, accent);
         pasteCodeBtn.setOnClickListener(v -> showPasteShareCodeDialog(ctx, store, host));
@@ -126,8 +166,80 @@ class PresetPanels {
         codeRow.addView(pasteCodeBtn, UiStyle.rowLp(1f, 0));
         wrap.addView(codeRow, crLp);
 
+        List<EqStore.EqPreset> rawList = store.getPresets();
+        if (settings.showPresetPowerTools) {
+            // Smart Sort Chip Row
+            HorizontalScrollView sortScroll = new HorizontalScrollView(ctx);
+            sortScroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout sortRow = new LinearLayout(ctx);
+            sortRow.setOrientation(LinearLayout.HORIZONTAL);
+            for (int i = 0; i < EqStore.SORT_LABELS.length; i++) {
+                final int mode = i;
+                TextView sp = UiStyle.makePill(ctx, EqStore.SORT_LABELS[i], settings.presetSortMode == i, accent);
+                sp.setTextSize(10.5f);
+                sp.setPadding(UiStyle.dp(ctx, 9), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 9), UiStyle.dp(ctx, 4));
+                sp.setOnClickListener(v -> {
+                    UiStyle.hapticTick(v, ctx);
+                    store.updateSettings(st -> st.presetSortMode = mode);
+                    store.save();
+                    host.onStateMutated();
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                if (i > 0) lp.leftMargin = UiStyle.dp(ctx, 6);
+                sortRow.addView(sp, lp);
+            }
+            sortScroll.addView(sortRow);
+            LinearLayout.LayoutParams ssLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            ssLp.bottomMargin = UiStyle.dp(ctx, 8);
+            wrap.addView(sortScroll, ssLp);
+
+            // Auto-discovered Tag Filter Chips
+            Set<String> tagSet = new LinkedHashSet<>();
+            for (EqStore.EqPreset p : rawList) {
+                if (p.tags == null || p.tags.trim().isEmpty()) continue;
+                for (String tok : p.tags.trim().split("[\\s,]+")) {
+                    if (tok != null && tok.length() >= 2) {
+                        tagSet.add(tok.startsWith("#") ? tok : ("#" + tok));
+                    }
+                }
+            }
+            if (!tagSet.isEmpty()) {
+                HorizontalScrollView tagScroll = new HorizontalScrollView(ctx);
+                tagScroll.setHorizontalScrollBarEnabled(false);
+                LinearLayout tagRow = new LinearLayout(ctx);
+                tagRow.setOrientation(LinearLayout.HORIZONTAL);
+                String curQ = searchRef[0] != null ? searchRef[0].trim() : "";
+                boolean first = true;
+                for (String tag : tagSet) {
+                    boolean sel = tag.equalsIgnoreCase(curQ);
+                    TextView tp = UiStyle.makePill(ctx, tag, sel, accent);
+                    tp.setTextSize(10f);
+                    tp.setPadding(UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4));
+                    tp.setOnClickListener(v -> {
+                        UiStyle.hapticTick(v, ctx);
+                        searchRef[0] = sel ? "" : tag;
+                        host.onStateMutated();
+                    });
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                    if (!first) lp.leftMargin = UiStyle.dp(ctx, 5);
+                    first = false;
+                    tagRow.addView(tp, lp);
+                }
+                tagScroll.addView(tagRow);
+                LinearLayout.LayoutParams tsLp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                tsLp.bottomMargin = UiStyle.dp(ctx, 10);
+                wrap.addView(tagScroll, tsLp);
+            }
+        }
+
         String q = searchRef[0] != null ? searchRef[0].toLowerCase(Locale.US) : "";
-        List<EqStore.EqPreset> list = store.getPresets();
+        List<EqStore.EqPreset> list = settings.showPresetPowerTools
+                ? EqStore.sortPresets(rawList, settings.presetSortMode)
+                : rawList;
         for (EqStore.EqPreset p : list) {
             if (favOnlyRef[0] && !p.favorite) continue;
             if (!q.isEmpty()
@@ -165,7 +277,8 @@ class PresetPanels {
             row1.addView(nameTv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
             TextView meta = new TextView(ctx);
-            meta.setText((p.carSubMode ? "SUB" : "ISO") + " • " + EqStore.bassStyleName(p.bassStyle) + " • MBC " + Math.round(p.punchMbc) + "%");
+            String usedTag = p.useCount > 0 ? (" • " + p.useCount + "×") : "";
+            meta.setText((p.carSubMode ? "SUB" : "ISO") + " • " + EqStore.bassStyleName(p.bassStyle) + " • MBC " + Math.round(p.punchMbc) + "%" + usedTag);
             meta.setTextColor(UiStyle.TEXT_MUTED);
             meta.setTextSize(10.5f);
             row1.addView(meta);
@@ -201,8 +314,9 @@ class PresetPanels {
 
             boolean isSlotB = p.id.equals(store.getSettings().comparePresetId);
             DrawerPanels.addSmallAction(ctx, ctrls, p.favorite ? "★ Fav" : "☆ Fav", p.favorite, p.accentColor, gap, v -> {
+                if (rejectLockedEdit(ctx, store, p)) return;
                 p.favorite = !p.favorite;
-                store.addOrUpdatePreset(p);
+                if (!commitPresetEdit(ctx, store, p)) return;
                 host.onStateMutated();
             });
             DrawerPanels.addSmallAction(ctx, ctrls, isSlotB ? "⚖ Slot B" : "⚖ Set B", isSlotB, 0xFFFFB300, gap, v -> {
@@ -213,12 +327,14 @@ class PresetPanels {
                 host.onStateMutated();
             });
             DrawerPanels.addSmallAction(ctx, ctrls, p.pinnedCar ? "🚗 Pinned" : "🚗 Pin Car", p.pinnedCar, p.accentColor, gap, v -> {
+                if (rejectLockedEdit(ctx, store, p)) return;
                 p.pinnedCar = !p.pinnedCar;
-                store.addOrUpdatePreset(p);
+                if (!commitPresetEdit(ctx, store, p)) return;
                 host.onStateMutated();
             });
             DrawerPanels.addSmallAction(ctx, ctrls, "🏷 Tag/Note", false, p.accentColor, gap, v -> showTagsNotesDialog(ctx, store, p, host));
             DrawerPanels.addSmallAction(ctx, ctrls, "🎨 Color", false, p.accentColor, gap, v -> showColorPicker(ctx, store, p, host));
+            DrawerPanels.addSmallAction(ctx, ctrls, "Set Default…", false, p.accentColor, gap, v -> showSetDefaultDialog(ctx, store, p, host));
             DrawerPanels.addSmallAction(ctx, ctrls, "Duplicate", false, p.accentColor, gap, v -> {
                 EqStore.EqPreset dup = p.copy("usr_" + UUID.randomUUID().toString().substring(0, 8), p.name + " Copy", false);
                 store.addOrUpdatePreset(dup);
@@ -241,10 +357,18 @@ class PresetPanels {
             });
             if (list.size() > 1) {
                 DrawerPanels.addSmallAction(ctx, ctrls, "Delete", false, 0xFFFF5252, gap, v -> {
-                    if (store.deletePreset(p.id)) {
-                        EqService.startOrRefresh(ctx);
-                        host.onStateMutated();
-                    }
+                    String label = p.name != null ? p.name : "this preset";
+                    new AlertDialog.Builder(ctx)
+                            .setTitle("Delete preset")
+                            .setMessage("Delete \"" + label + "\"?")
+                            .setPositiveButton("Delete", (d, w) -> {
+                                if (store.deletePreset(p.id)) {
+                                    EqService.startOrRefresh(ctx);
+                                    host.onStateMutated();
+                                }
+                            })
+                            .setNegativeButton(R.string.dialog_cancel, null)
+                            .show();
                 });
             }
 
@@ -273,7 +397,10 @@ class PresetPanels {
             ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm != null && cm.hasPrimaryClip() && cm.getPrimaryClip().getItemCount() > 0) {
                 CharSequence clip = cm.getPrimaryClip().getItemAt(0).getText();
-                if (clip != null && clip.toString().contains("KOKER1:")) et.setText(clip.toString());
+                if (clip != null) {
+                    String clipText = clip.toString();
+                    if (clipText.contains("KOKER1:") || clipText.contains("KOKER2:")) et.setText(clipText);
+                }
             }
         } catch (Throwable ignored) {}
 
@@ -321,9 +448,10 @@ class PresetPanels {
                 .setTitle(ctx.getString(R.string.dialog_tags_title, p.name))
                 .setView(box)
                 .setPositiveButton(R.string.dialog_save, (d, w) -> {
+                    if (rejectLockedEdit(ctx, store, p)) return;
                     p.tags = tagEt.getText().toString().trim();
                     p.notes = noteEt.getText().toString().trim();
-                    store.addOrUpdatePreset(p);
+                    if (!commitPresetEdit(ctx, store, p)) return;
                     host.onStateMutated();
                 })
                 .setNegativeButton(R.string.dialog_cancel, null)
@@ -413,6 +541,120 @@ class PresetPanels {
         return wrap;
     }
 
+    static void showSetDefaultDialog(Context ctx, EqStore store, EqStore.EqPreset preset, DrawerPanels.Host host) {
+        final String[] options = new String[]{
+                "Use for Phone speaker (disconnect fallback)",
+                "Use for Wired 3.5mm auto-switch",
+                "Use for USB-C DAC auto-switch",
+                "Use as default Bluetooth preset"
+        };
+        new AlertDialog.Builder(ctx)
+                .setTitle("Set “" + preset.name + "” as default")
+                .setItems(options, (d, which) -> {
+                    if (which == 0) {
+                        store.updateSettings(s -> { s.phonePresetId = preset.id; s.outputProfilesEnabled = true; });
+                        KokerStatus.show(ctx, "Default phone preset: " + preset.name);
+                    } else if (which == 1) {
+                        store.updateSettings(s -> { s.wiredPresetId = preset.id; s.wiredAutoSwitch = true; s.outputProfilesEnabled = true; });
+                        KokerStatus.show(ctx, "Wired 3.5mm preset: " + preset.name);
+                    } else if (which == 2) {
+                        store.updateSettings(s -> { s.usbPresetId = preset.id; s.outputProfilesEnabled = true; });
+                        KokerStatus.show(ctx, "USB-C DAC preset: " + preset.name);
+                    } else {
+                        store.updateSettings(s -> { s.btDefaultPresetId = preset.id; s.btAutoSwitch = true; s.outputProfilesEnabled = true; });
+                        KokerStatus.show(ctx, "Default Bluetooth preset: " + preset.name);
+                    }
+                    EqService.startOrRefresh(ctx);
+                    host.onStateMutated();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    static void showBlendPresetsDialog(Context ctx, EqStore store, DrawerPanels.Host host) {
+        List<EqStore.EqPreset> presets = store.getPresets();
+        if (presets.size() < 2) {
+            KokerStatus.show(ctx, "Need at least 2 presets to blend");
+            return;
+        }
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = UiStyle.dp(ctx, 16);
+        box.setPadding(pad, pad, pad, pad);
+
+        List<String> names = new ArrayList<>();
+        EqStore.EqPreset active = store.getActivePreset();
+        int idxA = 0;
+        for (int i = 0; i < presets.size(); i++) {
+            names.add(presets.get(i).name);
+            if (active != null && presets.get(i).id.equals(active.id)) idxA = i;
+        }
+        int idxB = (idxA + 1) % presets.size();
+
+        TextView lblA = new TextView(ctx);
+        lblA.setText("Preset A:");
+        lblA.setTextColor(UiStyle.TEXT_SECONDARY);
+        box.addView(lblA);
+        Spinner spA = new Spinner(ctx);
+        spA.setAdapter(new ArrayAdapter<>(ctx, android.R.layout.simple_spinner_dropdown_item, names));
+        spA.setSelection(idxA);
+        box.addView(spA);
+
+        TextView lblB = new TextView(ctx);
+        lblB.setText("Preset B:");
+        lblB.setTextColor(UiStyle.TEXT_SECONDARY);
+        lblB.setPadding(0, UiStyle.dp(ctx, 8), 0, 0);
+        box.addView(lblB);
+        Spinner spB = new Spinner(ctx);
+        spB.setAdapter(new ArrayAdapter<>(ctx, android.R.layout.simple_spinner_dropdown_item, names));
+        spB.setSelection(idxB);
+        box.addView(spB);
+
+        TextView mixLbl = new TextView(ctx);
+        mixLbl.setText("Blend: 50% A / 50% B");
+        mixLbl.setTextColor(UiStyle.TEXT_PRIMARY);
+        mixLbl.setPadding(0, UiStyle.dp(ctx, 10), 0, UiStyle.dp(ctx, 4));
+        box.addView(mixLbl);
+
+        SeekBar mixSeek = new SeekBar(ctx);
+        mixSeek.setMax(100);
+        mixSeek.setProgress(50);
+        mixSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                mixLbl.setText("Blend: " + (100 - progress) + "% A / " + progress + "% B");
+            }
+            @Override public void onStartTrackingTouch(SeekBar sb) {}
+            @Override public void onStopTrackingTouch(SeekBar sb) {}
+        });
+        box.addView(mixSeek);
+
+        EditText nameEt = new EditText(ctx);
+        nameEt.setHint("New hybrid preset name (optional)");
+        nameEt.setTextColor(UiStyle.TEXT_PRIMARY);
+        nameEt.setHintTextColor(UiStyle.TEXT_MUTED);
+        box.addView(nameEt);
+
+        new AlertDialog.Builder(ctx)
+                .setTitle("🧬 Blend 2 Presets")
+                .setView(box)
+                .setPositiveButton("Create Blend", (d, w) -> {
+                    EqStore.EqPreset a = presets.get(spA.getSelectedItemPosition());
+                    EqStore.EqPreset b = presets.get(spB.getSelectedItemPosition());
+                    float weightB = mixSeek.getProgress() / 100f;
+                    String customName = nameEt.getText().toString().trim();
+                    EqStore.EqPreset hybrid = EqStore.blendPresets(a, b, weightB, customName);
+                    store.addOrUpdatePreset(hybrid);
+                    store.setActivePreset(hybrid.id);
+                    EqEngine.get(ctx).setAbFlatCompare(false);
+                    EqEngine.get(ctx).triggerSmoothRamp();
+                    EqService.startOrRefresh(ctx);
+                    KokerStatus.show(ctx, "Created blended preset: " + hybrid.name);
+                    host.onStateMutated();
+                })
+                .setNegativeButton(R.string.dialog_cancel, null)
+                .show();
+    }
+
     static void showSaveAsDialog(Context ctx, EqStore store, EqStore.EqPreset base, DrawerPanels.Host host) {
         EditText et = new EditText(ctx);
         et.setHint(R.string.dialog_preset_name_hint);
@@ -452,8 +694,9 @@ class PresetPanels {
                 .setPositiveButton(R.string.dialog_rename_confirm, (d, w) -> {
                     String name = et.getText().toString().trim();
                     if (!name.isEmpty()) {
+                        if (rejectLockedEdit(ctx, store, p)) return;
                         p.name = name;
-                        store.addOrUpdatePreset(p);
+                        if (!commitPresetEdit(ctx, store, p)) return;
                         EqService.startOrRefresh(ctx);
                         host.onStateMutated();
                     }
@@ -482,8 +725,9 @@ class PresetPanels {
             lp.setMargins(UiStyle.dp(ctx, 3), 0, UiStyle.dp(ctx, 3), 0);
             swatch.setOnClickListener(v -> {
                 UiStyle.hapticTick(v, ctx);
+                if (rejectLockedEdit(ctx, store, p)) return;
                 p.accentColor = color;
-                store.addOrUpdatePreset(p);
+                if (!commitPresetEdit(ctx, store, p)) return;
                 EqService.startOrRefresh(ctx);
                 dialog.dismiss();
                 host.onStateMutated();
@@ -491,5 +735,24 @@ class PresetPanels {
             grid.addView(swatch, lp);
         }
         dialog.show();
+    }
+
+    /** True when the lock refuses a write to the active preset. Shows status and does not save. */
+    private static boolean rejectLockedEdit(Context ctx, EqStore store, EqStore.EqPreset p) {
+        if (p == null || p.id == null) return true;
+        EqStore.Settings s = store.getSettings();
+        if (s.presetLocked && p.id.equals(s.activePresetId)) {
+            KokerStatus.show(ctx, R.string.status_preset_locked);
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean commitPresetEdit(Context ctx, EqStore store, EqStore.EqPreset p) {
+        if (!store.addOrUpdatePreset(p)) {
+            KokerStatus.show(ctx, R.string.status_preset_locked);
+            return false;
+        }
+        return true;
     }
 }

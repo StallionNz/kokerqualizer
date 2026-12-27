@@ -58,19 +58,23 @@ public class KokerMiniWidgetProvider extends AppWidgetProvider {
         EqStore store = EqStore.get(ctx);
         EqStore.Settings s = store.getSettings();
         boolean on = s.eqEnabled;
+        UiStyle.applyTheme(s.appTheme);
+        EqStore.EqPreset p = store.getActivePreset();
+        int accent = UiStyle.resolveAccent(s, p);
         String letter = EqStore.firstCodePoint(s.orbLetter, ctx.getString(R.string.widget_mini_letter));
-        int accent = on ? EqStore.DEFAULT_ACCENT : 0xFF1F8F0C;
+        int onColor = on ? accent : 0xFF94A3B8;
 
-        String signature = on + "|" + letter + "|" + accent;
-        String prev = LAST_STATE.put(widgetId, signature);
+        String signature = s.appTheme + "|" + on + "|" + letter + "|" + accent;
+        String prev = LAST_STATE.get(widgetId);
         if (!force && signature.equals(prev)) return;
 
         RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_koker_mini);
         rv.setTextViewText(R.id.mini_letter, letter);
-        rv.setTextColor(R.id.mini_letter, accent);
+        rv.setTextColor(R.id.mini_letter, onColor);
         rv.setTextViewText(R.id.mini_state,
                 ctx.getString(on ? R.string.widget_mini_on : R.string.widget_mini_off));
-        rv.setTextColor(R.id.mini_state, on ? EqStore.DEFAULT_ACCENT : 0xFF64748B);
+        rv.setTextColor(R.id.mini_state, onColor);
+        rv.setContentDescription(R.id.mini_root, on ? "Equalizer on" : "Equalizer off");
 
         Intent i = new Intent(ctx, KokerMiniWidgetProvider.class);
         i.setAction(ACTION_MINI_TOGGLE);
@@ -78,6 +82,11 @@ public class KokerMiniWidgetProvider extends AppWidgetProvider {
         PendingIntent pi = PendingIntent.getBroadcast(ctx, 21, i,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         rv.setOnClickPendingIntent(R.id.mini_root, pi);
-        mgr.updateAppWidget(widgetId, rv);
+        try {
+            mgr.updateAppWidget(widgetId, rv);
+            LAST_STATE.put(widgetId, signature);
+        } catch (Throwable t) {
+            KokerLog.w("KokerMiniWidget", "widget update failed", t);
+        }
     }
 }

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- API 35+ (Android 15/16) enforces edge-to-edge and deprecates status/navigation bar
+         color attributes, so omit them here and opt into always cutout rendering. -->
+    <style name="KokerTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/koker_background</item>
+        <item name="android:colorBackground">@color/koker_background</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">always</item>
+    </style>
+</resources>

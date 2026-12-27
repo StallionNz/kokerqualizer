@@ -17,13 +17,36 @@ import java.util.Locale;
  * and Sleep Timer selector.
  */
 class MainDialogsHelper {
+    private static AlertDialog activeDialog;
+
+    static void dismissActive() {
+        AlertDialog dlg = activeDialog;
+        activeDialog = null;
+        if (dlg != null) {
+            try {
+                if (dlg.isShowing()) dlg.dismiss();
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    private static void trackAndShow(AlertDialog dlg, Runnable onDismissExtra) {
+        dismissActive();
+        activeDialog = dlg;
+        dlg.setOnDismissListener(d -> {
+            if (activeDialog == dlg) activeDialog = null;
+            if (onDismissExtra != null) onDismissExtra.run();
+        });
+        dlg.show();
+    }
 
     static void showPrecisionFineTuneDialog(Context ctx, EqStore store, EqEngine engine,
                                             int bandIndex, String freqLabel, float currentDb,
                                             Runnable pushUndoAndResetMorph, Runnable onApplied) {
         EqStore.EqPreset p = store.getActivePreset();
         if (p == null) return;
-        int accent = p.accentColor;
+        final String targetPresetId = p.id;
+        EqStore.Settings initSettings = store.getSettings();
+        int accent = UiStyle.resolveAccent(initSettings, p);
         final float[] val = new float[]{Math.round(currentDb * 10f) / 10f};
 
         LinearLayout box = new LinearLayout(ctx);
@@ -60,24 +83,31 @@ class MainDialogsHelper {
                 et.setText(String.format(Locale.US, "%.1f", val[0]));
             });
             LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            if (i < 4) blp.rightMargin = UiStyle.dp(ctx, 5);
+            if (i < 4) blp.setMarginEnd(UiStyle.dp(ctx, 5));
             nudgeRow.addView(btn, blp);
         }
         box.addView(nudgeRow, nrLp);
 
-        boolean fiveBand = store.getSettings().bandMode == EqStore.BANDS_5;
-        int soloIdx = fiveBand ? (bandIndex * 2) : bandIndex;
-        int soloSpan = fiveBand ? 2 : 1;
-        final boolean[] soloOn = new boolean[]{false};
+        boolean fiveBand = initSettings.bandMode == EqStore.BANDS_5;
+        final int soloIdx = fiveBand ? (bandIndex * 2) : bandIndex;
+        final int soloSpan = fiveBand ? 2 : 1;
         TextView soloBtn = UiStyle.makePill(ctx, ctx.getString(R.string.dialog_solo_band, freqLabel), false, accent);
-        soloBtn.setOnClickListener(v -> {
-            UiStyle.hapticTick(v, ctx);
-            soloOn[0] = !soloOn[0];
-            engine.setSoloBandIndex(soloOn[0] ? soloIdx : -1, soloOn[0] ? soloSpan : 1);
-            soloBtn.setText(soloOn[0]
+        Runnable syncSoloUi = () -> {
+            boolean on = engine.getSoloBandIndex() == soloIdx;
+            soloBtn.setText(on
                     ? ctx.getString(R.string.dialog_soloing_band, freqLabel)
                     : ctx.getString(R.string.dialog_solo_band, freqLabel));
-            UiStyle.stylePill(ctx, soloBtn, soloOn[0], 0xFFFFB300);
+            UiStyle.stylePill(ctx, soloBtn, on, on ? 0xFFFFB300 : accent);
+        };
+        syncSoloUi.run();
+        soloBtn.setOnClickListener(v -> {
+            UiStyle.hapticTick(v, ctx);
+            boolean nextOn = engine.getSoloBandIndex() != soloIdx;
+            engine.setSoloBandIndex(nextOn ? soloIdx : -1, nextOn ? soloSpan : 1);
+            syncSoloUi.run();
+        });
+        box.getViewTreeObserver().addOnWindowFocusChangeListener(hasFocus -> {
+            if (hasFocus) syncSoloUi.run();
         });
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -89,29 +119,42 @@ class MainDialogsHelper {
                 .setView(box)
                 .setPositiveButton(R.string.dialog_apply, (d, w) -> {
                     engine.setSoloBandIndex(-1);
+                    EqStore.Settings latestSettings = store.getSettings();
+                    if (latestSettings.presetLocked) {
+                        KokerStatus.show(ctx, R.string.status_preset_locked);
+                        return;
+                    }
+                    EqStore.EqPreset latestPreset = store.getActivePreset();
+                    if (latestPreset == null || latestPreset.id == null
+                            || !latestPreset.id.equals(targetPresetId)) {
+                        KokerStatus.show(ctx, "Active preset changed — fine tune cancelled");
+                        return;
+                    }
                     float parsed = val[0];
                     try { parsed = Float.parseFloat(et.getText().toString().trim()); }
                     catch (Throwable ignored) {}
                     parsed = EqStore.clamp(Math.round(parsed * 10f) / 10f, -EqStore.MAX_GAIN_DB, EqStore.MAX_GAIN_DB);
-                    pushUndoAndResetMorph.run();
-                    int bm = store.getSettings().bandMode;
-                    if (bm == EqStore.BANDS_15 && bandIndex < 15) {
-                        p.bands15[bandIndex] = parsed;
-                        p.bands10 = EqStore.resample15To10(p.bands15);
-                    } else if (bm == EqStore.BANDS_10 && bandIndex < 10) {
-                        p.bands10[bandIndex] = parsed;
-                        p.bands15 = EqStore.resample10To15(p.bands10);
-                    } else {
-                        EqStore.apply5BandChange(p, bandIndex, parsed);
+                    if (engine.getCompareMode() == 2) {
+                        engine.setAbFlatCompare(false);
                     }
-                    store.addOrUpdatePreset(p);
+                    pushUndoAndResetMorph.run();
+                    int bm = latestSettings.bandMode;
+                    if (bm == EqStore.BANDS_15 && bandIndex >= 0 && bandIndex < 15) {
+                        latestPreset.bands15[bandIndex] = parsed;
+                        latestPreset.bands10 = EqStore.resample15To10(latestPreset.bands15);
+                    } else if (bm == EqStore.BANDS_10 && bandIndex >= 0 && bandIndex < 10) {
+                        latestPreset.bands10[bandIndex] = parsed;
+                        latestPreset.bands15 = EqStore.resample10To15(latestPreset.bands10);
+                    } else if (bandIndex >= 0 && bandIndex < 5) {
+                        EqStore.apply5BandChange(latestPreset, bandIndex, parsed);
+                    }
+                    store.addOrUpdatePreset(latestPreset);
                     EqService.startOrRefresh(ctx);
                     onApplied.run();
                 })
                 .setNegativeButton(R.string.dialog_cancel, (d, w) -> engine.setSoloBandIndex(-1))
                 .create();
-        dlg.setOnDismissListener(d -> engine.setSoloBandIndex(-1));
-        dlg.show();
+        trackAndShow(dlg, () -> engine.setSoloBandIndex(-1));
     }
 
     static void showPickCompareSlotBDialog(Context ctx, EqStore store, EqEngine engine, Runnable onPicked) {
@@ -119,7 +162,7 @@ class MainDialogsHelper {
         String[] names = new String[list.size() + 1];
         names[0] = ctx.getString(R.string.dialog_slot_b_none);
         for (int i = 0; i < list.size(); i++) names[i + 1] = list.get(i).name;
-        new AlertDialog.Builder(ctx)
+        AlertDialog dlg = new AlertDialog.Builder(ctx)
                 .setTitle(R.string.dialog_slot_b_title)
                 .setItems(names, (d, which) -> {
                     store.updateSettings(s -> s.comparePresetId = which == 0 ? null : list.get(which - 1).id);
@@ -130,7 +173,8 @@ class MainDialogsHelper {
                             ? ctx.getString(R.string.dialog_slot_b_cleared)
                             : ctx.getString(R.string.dialog_slot_b_set, names[which]));
                 })
-                .show();
+                .create();
+        trackAndShow(dlg, null);
     }
 
     static void showSleepTimerDialog(Context ctx, Runnable onChanged) {
@@ -142,7 +186,7 @@ class MainDialogsHelper {
                 ctx.getString(R.string.dialog_sleep_after_track),
                 ctx.getString(R.string.dialog_sleep_cancel)
         };
-        new AlertDialog.Builder(ctx)
+        AlertDialog dlg = new AlertDialog.Builder(ctx)
                 .setTitle(ctx.getString(R.string.dialog_sleep_title,
                         stm.isActive() ? stm.getStatusLabel() : ctx.getString(R.string.dialog_sleep_off)))
                 .setItems(opts, (d, which) -> {
@@ -153,6 +197,7 @@ class MainDialogsHelper {
                     else { stm.cancel(); KokerStatus.show(ctx, R.string.status_sleep_cancelled); }
                     onChanged.run();
                 })
-                .show();
+                .create();
+        trackAndShow(dlg, null);
     }
 }

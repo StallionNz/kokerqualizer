@@ -22,7 +22,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
-import android.util.Log;
+import android.os.SystemClock;
 
 import java.lang.reflect.Method;
 import java.util.List;
@@ -41,6 +41,9 @@ public class EqService extends Service {
     public static final String ACTION_BT_DISCONNECTED = "com.buddyapps.kokerqualizer.BT_DISCONNECTED";
     public static final String ACTION_STATE_BROADCAST = "com.buddyapps.kokerqualizer.STATE_CHANGED";
     public static final String ACTION_APP_SHUTDOWN = "com.buddyapps.kokerqualizer.APP_SHUTDOWN";
+    /** Inexact elapsed alarm from SleepTimerManager. Not a wakeup. */
+    public static final String ACTION_SLEEP_EXPIRE = "com.buddyapps.kokerqualizer.SLEEP_EXPIRE";
+    private static final int CAR_MODE_NOTIF_ID = 1043;
 
     public static final String EXTRA_BT_ADDRESS = "bt_address";
     public static final String EXTRA_BT_NAME = "bt_name";
@@ -52,10 +55,13 @@ public class EqService extends Service {
     private static long lastBtDisconnectMs = 0;
 
     private BroadcastReceiver dynamicReceiver;
+    private BroadcastReceiver screenReceiver;
     private AudioDeviceCallback audioDeviceCallback;
     private BubbleOverlayManager bubbleManager;
     private boolean isForeground = false;
-    private boolean wiredPluggedLast = false;
+    private int lastOutputType = EqStore.OUTPUT_SPEAKER;
+    private final Handler outputRouteHandler = new Handler(Looper.getMainLooper());
+    private Runnable pendingOutputSwitch;
     private final Handler appPollHandler = new Handler(Looper.getMainLooper());
     /** Bumped on every session broadcast so a delayed check from an older one does not fire. */
     private int pendingSessionGen = 0;
@@ -110,7 +116,7 @@ public class EqService extends Service {
         try {
             ctx.startForegroundService(i);
         } catch (Throwable t) {
-            Log.w(TAG, "startForegroundService blocked: " + t.getMessage());
+            KokerLog.w(TAG, "startForegroundService blocked", t);
             EqEngine.get(ctx).applyCurrent();
             KokerWidgetProvider.updateAll(ctx);
             KokerMiniWidgetProvider.updateAll(ctx);
@@ -124,11 +130,17 @@ public class EqService extends Service {
         YouTubePlayerView.flushCookiesNow();
         YouTubePlayerView.RemoteBridge yt = YouTubePlayerView.getActiveRemoteBridge();
         if (yt != null) {
-            try { yt.stopAll(); } catch (Throwable ignored) {}
+            try { yt.stopAll(); } catch (Throwable t) {
+                KokerLog.w(TAG, "YouTube stop failed during shutdown", t);
+            }
+        }
+        try { LocalMusicPlayer.get(app).stopAndRelease(); } catch (Throwable t) {
+            KokerLog.w(TAG, "local music stop failed during shutdown", t);
         }
         // 2. Pause all active external music apps (Spotify, YouTube, YT Music, etc.)
         KokerMediaListenerService.pauseAllMedia(app);
-        // 3. Tear down DSP engine & visualizer immediately
+        // 3. Players are stopped, so clearing the sleep fade can no longer pop back to unity.
+        EqEngine.get(app).setSleepFadeDb(0f);
         EqEngine.get(app).stopVisualizer();
         EqEngine.get(app).releaseDsp();
         // 4. Close MainActivity & CarModeActivity completely (even if backgrounded)
@@ -163,15 +175,22 @@ public class EqService extends Service {
                     int target = Math.round((rule.volumePercent / 100f) * max);
                     am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0);
                 }
-            } catch (Throwable ignored) {}
+            } catch (Throwable t) {
+                KokerLog.w(TAG, "Bluetooth volume set failed", t);
+            }
         }
 
         if (launchCar && rule.autoCarMode) {
+            boolean canDraw = BubbleOverlayManager.canDraw(ctx);
+            if (!canDraw) postCarModeNotification(ctx);
             try {
                 Intent car = new Intent(ctx, CarModeActivity.class);
                 car.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                 ctx.startActivity(car);
-            } catch (Throwable ignored) {}
+            } catch (Throwable t) {
+                KokerLog.w(TAG, "Car Mode launch failed", t);
+                postCarModeNotification(ctx);
+            }
         }
 
         KokerWidgetProvider.updateAll(ctx);
@@ -182,6 +201,58 @@ public class EqService extends Service {
         ctx.sendBroadcast(b);
     }
 
+    /**
+     * Apply the preset for an output route when a foreground start is blocked or no per-device
+     * Bluetooth rule exists. {@code enableEq} is true on connect and false on disconnect.
+     */
+    public static void applyRoutedPreset(Context ctx, int outputType, boolean enableEq) {
+        if (ctx == null) return;
+        EqStore store = EqStore.get(ctx);
+        EqStore.Settings s = store.getSettings();
+        String targetId = EqStore.resolveOutputPresetId(s, outputType, null);
+        if (outputType == EqStore.OUTPUT_BT && (targetId == null || targetId.isEmpty())) {
+            targetId = "car_bass";
+        }
+        if (targetId == null || targetId.isEmpty() || store.findPreset(targetId) == null) return;
+        final String id = targetId;
+        final boolean changePreset = !id.equals(s.activePresetId);
+        if (!changePreset && !enableEq) return;
+        store.updateSettings(st -> {
+            if (enableEq) st.eqEnabled = true;
+            if (changePreset) st.activePresetId = id;
+        });
+        EqEngine.get(ctx).setAbFlatCompare(false);
+        EqEngine.get(ctx).applyCurrent();
+        KokerWidgetProvider.updateAll(ctx);
+        KokerMiniWidgetProvider.updateAll(ctx);
+        EqTileService.requestRefresh(ctx);
+    }
+
+    private static void postCarModeNotification(Context ctx) {
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            NotificationChannel ch = new NotificationChannel(
+                    CHANNEL_ID, "Kokerqualizer", NotificationManager.IMPORTANCE_LOW);
+            ch.setDescription("Tap to open Car Mode");
+            nm.createNotificationChannel(ch);
+            Intent car = new Intent(ctx, CarModeActivity.class);
+            car.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            PendingIntent pi = PendingIntent.getActivity(ctx, 76, car,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            Notification n = new Notification.Builder(ctx, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_tile)
+                    .setContentTitle("Open Car Mode")
+                    .setContentText("Tap to open Car Mode")
+                    .setAutoCancel(true)
+                    .setContentIntent(pi)
+                    .build();
+            nm.notify(CAR_MODE_NOTIF_ID, n);
+        } catch (Throwable t) {
+            KokerLog.w(TAG, "Car Mode notification failed", t);
+        }
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -190,84 +261,59 @@ public class EqService extends Service {
         registerDynamicReceivers();
         registerWiredAudioCallback();
         syncAppWatchSchedule();
-        // A countdown that was running when the process died keeps counting (audit P0-3).
-        SleepTimerManager.get(this).restorePendingTimer();
     }
 
     private void registerWiredAudioCallback() {
         AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         if (am == null) return;
-        wiredPluggedLast = hasWiredOrUsbOutput(am);
+        lastOutputType = EqEngine.get(this).getActiveOutputType();
         audioDeviceCallback = new AudioDeviceCallback() {
             @Override
             public void onAudioDevicesAdded(AudioDeviceInfo[] addedDevices) {
-                checkWiredStateChange(am);
+                scheduleOutputRouteCheck();
             }
             @Override
             public void onAudioDevicesRemoved(AudioDeviceInfo[] removedDevices) {
-                checkWiredStateChange(am);
+                scheduleOutputRouteCheck();
             }
         };
-        am.registerAudioDeviceCallback(audioDeviceCallback, new Handler(Looper.getMainLooper()));
+        am.registerAudioDeviceCallback(audioDeviceCallback, outputRouteHandler);
     }
 
-    private boolean hasWiredOrUsbOutput(AudioManager am) {
-        try {
-            for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
-                int t = d.getType();
-                if (t == AudioDeviceInfo.TYPE_WIRED_HEADSET
-                        || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
-                        || t == AudioDeviceInfo.TYPE_USB_HEADSET
-                        || t == AudioDeviceInfo.TYPE_USB_DEVICE) {
-                    return true;
-                }
-            }
-        } catch (Throwable ignored) {}
-        return false;
+    private void scheduleOutputRouteCheck() {
+        if (pendingOutputSwitch != null) outputRouteHandler.removeCallbacks(pendingOutputSwitch);
+        pendingOutputSwitch = this::checkOutputRouteChange;
+        outputRouteHandler.postDelayed(pendingOutputSwitch, 650L);
     }
 
-    private boolean hasBluetoothOutput(AudioManager am) {
-        try {
-            for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
-                int t = d.getType();
-                if (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
-                        || t == AudioDeviceInfo.TYPE_BLE_HEADSET
-                        || t == AudioDeviceInfo.TYPE_BLE_SPEAKER) {
-                    return true;
-                }
-            }
-        } catch (Throwable ignored) {}
-        return false;
-    }
-
-    private void checkWiredStateChange(AudioManager am) {
-        boolean nowWired = hasWiredOrUsbOutput(am);
-        if (nowWired == wiredPluggedLast) return;
-        wiredPluggedLast = nowWired;
+    private void checkOutputRouteChange() {
+        int nowType = EqEngine.get(this).getActiveOutputType();
+        if (nowType == lastOutputType) return;
+        int prevType = lastOutputType;
+        lastOutputType = nowType;
 
         EqStore store = EqStore.get(this);
         EqStore.Settings s = store.getSettings();
-        if (!s.wiredAutoSwitch) return;
+        // Bluetooth connect/disconnect is already handled with per-device rules via ACL/A2DP receivers;
+        // still handle Wired, USB-C DAC, and fallback to Phone Speaker here cleanly.
+        if (nowType == EqStore.OUTPUT_BT) return;
+        boolean allowSwitch = s.outputProfilesEnabled
+                || (s.wiredAutoSwitch && (nowType == EqStore.OUTPUT_WIRED || nowType == EqStore.OUTPUT_USB
+                        || prevType == EqStore.OUTPUT_WIRED || prevType == EqStore.OUTPUT_USB));
+        if (!allowSwitch) return;
 
-        if (nowWired) {
-            final String wiredId = s.wiredPresetId;
-            if (wiredId != null && store.findPreset(wiredId) != null) {
-                store.updateSettings(st -> {
+        final String targetId = EqStore.resolveOutputPresetId(s, nowType, null);
+        if (targetId != null && !targetId.equals(s.activePresetId) && store.findPreset(targetId) != null) {
+            store.updateSettings(st -> {
+                if (nowType == EqStore.OUTPUT_WIRED || nowType == EqStore.OUTPUT_USB) {
                     st.eqEnabled = true;
-                    st.activePresetId = wiredId;
-                });
-                EqEngine.get(this).setAbFlatCompare(false);
-                EqEngine.get(this).applyCurrent();
-                updateNotificationAndUi();
-            }
-        } else if (!hasBluetoothOutput(am)) {
-            if (s.phonePresetId != null && store.findPreset(s.phonePresetId) != null) {
-                final String phoneId = s.phonePresetId;
-                store.updateSettings(st -> st.activePresetId = phoneId);
-                EqEngine.get(this).setAbFlatCompare(false);
-                EqEngine.get(this).applyCurrent();
-                updateNotificationAndUi();
-            }
+                }
+                st.activePresetId = targetId;
+            });
+            EqEngine.get(this).setAbFlatCompare(false);
+            EqEngine.get(this).triggerSmoothRamp();
+            EqEngine.get(this).applyCurrent();
+            updateNotificationAndUi();
         }
     }
 
@@ -281,11 +327,6 @@ public class EqService extends Service {
                     handleSessionBroadcast(true, intent);
                 } else if (AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION.equals(a)) {
                     handleSessionBroadcast(false, intent);
-                } else if ("android.media.VOLUME_CHANGED_ACTION".equals(a)) {
-                    if (EqStore.get(context).getSettings().autoLoudness) {
-                        EqEngine.get(context).applyCurrent();
-                        updateNotificationAndUi();
-                    }
                 } else if (BluetoothDevice.ACTION_ACL_CONNECTED.equals(a)) {
                     BluetoothDevice dev = extractBtDevice(intent);
                     String addr = safeBtAddress(dev);
@@ -309,7 +350,6 @@ public class EqService extends Service {
         };
 
         IntentFilter f = new IntentFilter();
-        f.addAction("android.media.VOLUME_CHANGED_ACTION");
         f.addAction(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION);
         f.addAction(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION);
         f.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
@@ -317,10 +357,44 @@ public class EqService extends Service {
         f.addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED);
         // Music apps send these from other processes, so the receiver stays exported.
         // A forged open or close is ignored unless the session is an observed playback.
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(dynamicReceiver, f, Context.RECEIVER_EXPORTED);
-        } else {
-            registerReceiver(dynamicReceiver, f);
+        // VOLUME_CHANGED_ACTION stays on the non-exported screen receiver below.
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(dynamicReceiver, f, Context.RECEIVER_EXPORTED);
+            } else {
+                registerReceiver(dynamicReceiver, f);
+            }
+        } catch (Throwable t) {
+            KokerLog.w(TAG, "exported receiver registration failed", t);
+        }
+
+        screenReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (intent == null || intent.getAction() == null) return;
+                String a = intent.getAction();
+                if (Intent.ACTION_SCREEN_OFF.equals(a) || Intent.ACTION_SCREEN_ON.equals(a)
+                        || Intent.ACTION_USER_PRESENT.equals(a)) {
+                    EqEngine.get(EqService.this).refreshVisualizerCaptureState();
+                    if (bubbleManager != null) bubbleManager.refreshUi();
+                } else if ("android.media.VOLUME_CHANGED_ACTION".equals(a)) {
+                    if (EqStore.get(context).getSettings().autoLoudness) {
+                        EqEngine.get(context).applyCurrent();
+                        updateNotificationAndUi();
+                    }
+                }
+            }
+        };
+        try {
+            IntentFilter sf = new IntentFilter();
+            sf.addAction(Intent.ACTION_SCREEN_OFF);
+            sf.addAction(Intent.ACTION_SCREEN_ON);
+            sf.addAction(Intent.ACTION_USER_PRESENT);
+            sf.addAction("android.media.VOLUME_CHANGED_ACTION");
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenReceiver, sf, Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(screenReceiver, sf);
+        } catch (Throwable t) {
+            KokerLog.w(TAG, "screen receiver registration failed", t);
         }
     }
 
@@ -328,12 +402,14 @@ public class EqService extends Service {
         int sid = intent.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION, 0);
         if (sid <= 0) return;
         final int gen = ++pendingSessionGen;
+        final String pkg = intent.getStringExtra(AudioEffect.EXTRA_PACKAGE_NAME);
         int observation = observePlaybackSession(sid);
+        final boolean legacyTrusted = !open && EqEngine.get(this).closeMatchesLastOpened(sid, pkg);
         int decision = open
                 ? AudioSessionGate.onOpen(observation, legacySessionOpenTrusted(intent))
-                : AudioSessionGate.onClose(observation);
+                : AudioSessionGate.onClose(observation, legacyTrusted);
         if (decision == AudioSessionGate.ACCEPT) {
-            applySessionBroadcast(open, sid);
+            applySessionBroadcast(open, sid, pkg);
             return;
         }
         if (decision == AudioSessionGate.REJECT) {
@@ -344,18 +420,32 @@ public class EqService extends Service {
         appPollHandler.postDelayed(() -> {
             if (gen != pendingSessionGen) return;
             int later = observePlaybackSession(sid);
-            boolean accept = open ? later > 0 : later <= 0;
+            boolean accept;
+            if (open) {
+                accept = later > 0;
+            } else if (later > 0) {
+                accept = false;
+            } else if (later == 0) {
+                accept = true;
+            } else {
+                accept = legacyTrusted;
+            }
             if (accept) {
-                applySessionBroadcast(open, sid);
+                applySessionBroadcast(open, sid, pkg);
             } else {
                 KokerLog.w(TAG, "ignored audio-session " + (open ? "open " : "close ") + sid);
             }
         }, delay);
     }
 
-    private void applySessionBroadcast(boolean open, int sid) {
-        if (open) EqEngine.get(this).onExternalSessionOpened(sid);
-        else EqEngine.get(this).onExternalSessionClosed(sid);
+    private void applySessionBroadcast(boolean open, int sid, String pkg) {
+        EqEngine engine = EqEngine.get(this);
+        if (open) {
+            engine.onExternalSessionOpened(sid);
+            engine.noteOpenedSessionPackage(pkg);
+        } else {
+            engine.onExternalSessionClosed(sid);
+        }
         updateNotificationAndUi();
     }
 
@@ -428,14 +518,18 @@ public class EqService extends Service {
                 return intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice.class);
             }
             return intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
-        } catch (Throwable ignored) {
-            return null; // BLUETOOTH_CONNECT may have been revoked
+        } catch (Throwable t) {
+            KokerLog.w(TAG, "Bluetooth device extra unavailable", t);
+            return null;
         }
     }
 
     private String safeBtAddress(BluetoothDevice dev) {
         try { return dev == null ? null : dev.getAddress(); }
-        catch (SecurityException ignored) { return null; }
+        catch (SecurityException e) {
+            KokerLog.w(TAG, "Bluetooth address unavailable", e);
+            return null;
+        }
     }
 
     private String safeDevName(BluetoothDevice dev) {
@@ -449,9 +543,22 @@ public class EqService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        String action = intent != null ? intent.getAction() : ACTION_START;
+        if (ACTION_SLEEP_EXPIRE.equals(action)) {
+            SleepTimerManager.get(this).onAlarmFired();
+            if (!isForeground) {
+                stopSelf(startId);
+                return START_NOT_STICKY;
+            }
+            return START_STICKY;
+        }
+
+        // A countdown that was running when the process died keeps counting (audit P0-3).
+        // Skipped for the sleep alarm so a cold start can still see the persisted deadline.
+        SleepTimerManager.get(this).restorePendingTimer();
+
         boolean fgOk = ensureForeground();
         EqStore store = EqStore.get(this);
-        String action = intent != null ? intent.getAction() : ACTION_START;
 
         if (ACTION_TOGGLE_POWER.equals(action)) {
             store.updateSettings(s -> s.eqEnabled = !s.eqEnabled);
@@ -477,18 +584,23 @@ public class EqService extends Service {
             EqEngine.get(this).applyCurrent();
         }
 
-        syncAppWatchSchedule();
-        updateNotificationAndUi();
         if (!fgOk) {
+            KokerLog.w(TAG, "foreground start failed; stopping without a live engine");
+            EqEngine.get(this).noteServiceTornDown();
+            KokerWidgetProvider.updateAll(this);
+            KokerMiniWidgetProvider.updateAll(this);
+            EqTileService.requestRefresh(this);
             stopSelf(startId);
             return START_NOT_STICKY;
         }
+        syncAppWatchSchedule();
+        updateNotificationAndUi();
         return START_STICKY;
     }
 
     private void handleBtConnected(String address, String name) {
         if (address == null) return;
-        long now = System.currentTimeMillis();
+        long now = SystemClock.elapsedRealtime();
         synchronized (BT_LOCK) {
             if (address.equalsIgnoreCase(lastBtConnectAddr) && (now - lastBtConnectMs) < 3500) {
                 return;
@@ -498,19 +610,30 @@ public class EqService extends Service {
         }
 
         EqStore store = EqStore.get(this);
+        EqStore.Settings s = store.getSettings();
         EqStore.BtDeviceRule rule = store.findBtRule(address);
-        if (rule == null || !rule.autoStart) return;
-
-        applyBtRuleDirect(this, rule, true);
-        if (store.getSettings().bubbleAutoOnBt && BubbleOverlayManager.canDraw(this)) {
-            store.updateSettings(s -> s.bubbleEnabled = true);
+        if (rule != null && rule.autoStart) {
+            applyBtRuleDirect(this, rule, true);
+            if (s.bubbleAutoOnBt && BubbleOverlayManager.canDraw(this)) {
+                store.updateSettings(st -> st.bubbleEnabled = true);
+            }
+            updateNotificationAndUi();
+            return;
         }
-        updateNotificationAndUi();
+
+        // No per-device rule: output profiles and the BT auto-switch share the routed BT preset.
+        if (s.btAutoSwitch || s.outputProfilesEnabled) {
+            applyRoutedPreset(this, EqStore.OUTPUT_BT, true);
+            if (s.bubbleAutoOnBt && BubbleOverlayManager.canDraw(this)) {
+                store.updateSettings(st -> st.bubbleEnabled = true);
+            }
+            updateNotificationAndUi();
+        }
     }
 
     private void handleBtDisconnected(String address) {
         if (address == null) return;
-        long now = System.currentTimeMillis();
+        long now = SystemClock.elapsedRealtime();
         synchronized (BT_LOCK) {
             if (address.equalsIgnoreCase(lastBtDisconnectAddr) && (now - lastBtDisconnectMs) < 3500) {
                 return;
@@ -520,16 +643,13 @@ public class EqService extends Service {
         }
 
         EqStore store = EqStore.get(this);
+        EqStore.Settings s = store.getSettings();
         EqStore.BtDeviceRule rule = store.findBtRule(address);
-        if (rule == null || !rule.autoStart) return;
+        boolean act = (rule != null && rule.autoStart) || s.btAutoSwitch || s.outputProfilesEnabled;
+        if (!act) return;
 
-        String phoneId = store.getSettings().phonePresetId;
-        if (phoneId != null && store.findPreset(phoneId) != null) {
-            store.updateSettings(s -> s.activePresetId = phoneId);
-            EqEngine.get(this).setAbFlatCompare(false);
-            EqEngine.get(this).applyCurrent();
-            updateNotificationAndUi();
-        }
+        applyRoutedPreset(this, EqEngine.get(this).getActiveOutputType(), false);
+        updateNotificationAndUi();
     }
 
     private boolean ensureForeground() {
@@ -543,7 +663,7 @@ public class EqService extends Service {
             isForeground = true;
             return true;
         } catch (Throwable t) {
-            Log.w(TAG, "startForeground failed: " + t.getMessage());
+            KokerLog.w(TAG, "startForeground failed", t);
             return isForeground;
         }
     }
@@ -555,7 +675,9 @@ public class EqService extends Service {
         if (isForeground) {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             if (nm != null) {
-                try { nm.notify(NOTIF_ID, buildNotification()); } catch (Throwable ignored) {}
+                try { nm.notify(NOTIF_ID, buildNotification()); } catch (Throwable t) {
+                    KokerLog.w(TAG, "notification update failed", t);
+                }
             }
         }
         KokerWidgetProvider.updateAll(this);
@@ -628,6 +750,7 @@ public class EqService extends Service {
     @SuppressWarnings("deprecation")
     public void onDestroy() {
         isForeground = false;
+        outputRouteHandler.removeCallbacksAndMessages(null);
         appPollHandler.removeCallbacksAndMessages(null);
         try {
             if (Build.VERSION.SDK_INT >= 33) stopForeground(STOP_FOREGROUND_REMOVE);
@@ -642,6 +765,9 @@ public class EqService extends Service {
         }
         if (dynamicReceiver != null) {
             try { unregisterReceiver(dynamicReceiver); } catch (Throwable ignored) {}
+        }
+        if (screenReceiver != null) {
+            try { unregisterReceiver(screenReceiver); } catch (Throwable ignored) {}
         }
         if (audioDeviceCallback != null) {
             AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);

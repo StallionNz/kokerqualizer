@@ -80,16 +80,13 @@ class YouTubeDrawerPanel {
         // Startup & Playback Settings Card
         LinearLayout cfgCard = DrawerPanels.makeCard(ctx, UiStyle.BORDER_SUBTLE);
         DrawerPanels.addSettingSwitch(ctx, cfgCard, "Auto-sync playlist on app startup", ys.autoSyncOnStartup, v -> {
-            ys.autoSyncOnStartup = v;
-            ytStore.save();
+            ytStore.setAutoSyncOnStartup(v);
         });
         DrawerPanels.addSettingSwitch(ctx, cfgCard, "Auto-load & play playlist on startup", ys.autoPlayOnStartup, v -> {
-            ys.autoPlayOnStartup = v;
-            ytStore.save();
+            ytStore.setAutoPlayOnStartup(v);
         });
         DrawerPanels.addSettingSwitch(ctx, cfgCard, "Full YouTube Web Mode (Private playlists / Sign-in)", ys.fullWebMode, v -> {
-            ys.fullWebMode = v;
-            ytStore.save();
+            ytStore.setFullWebMode(v);
             host.onYtFullWebChanged(v);
         });
         wrap.addView(cfgCard);
@@ -124,8 +121,15 @@ class YouTubeDrawerPanel {
         delBtn.setTextSize(10.5f);
         delBtn.setOnClickListener(v -> {
             UiStyle.hapticTick(v, ctx);
-            ytStore.deletePlaylist(activePl.id);
-            host.onYtPlaylistChanged();
+            new AlertDialog.Builder(ctx)
+                    .setTitle("Remove playlist?")
+                    .setMessage("Remove \"" + activePl.name + "\" from Kokerqualizer?")
+                    .setPositiveButton("Remove", (d, w) -> {
+                        ytStore.deletePlaylist(activePl.id);
+                        host.onYtPlaylistChanged();
+                    })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
         });
         plMetaRow.addView(delBtn);
         wrap.addView(plMetaRow, pmLp);

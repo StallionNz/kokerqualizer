@@ -114,7 +114,7 @@ echo "==> d8"
     $(find "$CLASSES" -name '*.class' | sort)
 
 echo "==> package classes.dex"
-( cd "$DEX" && zip -q -j "$OUT/base.apk" classes.dex )
+zip -q -j "$OUT/base.apk" "$DEX"/classes*.dex
 
 DEBUG_KEYSTORE="${DEBUG_KEYSTORE:-$HOME/.android/debug.keystore}"
 DEBUG_KS_PASS="android"
@@ -128,12 +128,14 @@ elif [ -n "${KEYSTORE:-}" ]; then
     : "${KEYSTORE_PASS:?set KEYSTORE_PASS}"
     : "${KEY_ALIAS:?set KEY_ALIAS}"
     KEY_PASS="${KEY_PASS:-$KEYSTORE_PASS}"
+    export KEYSTORE_PASS
+    export KEY_PASS
     "$ZIPALIGN" -f -p 4 "$OUT/base.apk" "$OUT/aligned.apk"
     "$APKSIGNER" sign \
         --ks "$KEYSTORE" \
-        --ks-pass "pass:$KEYSTORE_PASS" \
+        --ks-pass "env:KEYSTORE_PASS" \
         --ks-key-alias "$KEY_ALIAS" \
-        --key-pass "pass:$KEY_PASS" \
+        --key-pass "env:KEY_PASS" \
         --out "$DIST" \
         "$OUT/aligned.apk"
     "$APKSIGNER" verify --print-certs "$DIST"
@@ -157,16 +159,20 @@ else
             || { echo "error: could not create $DEBUG_KEYSTORE" >&2; exit 1; }
         echo "==> created $DEBUG_KEYSTORE"
     fi
+    export KEYSTORE_PASS="$DEBUG_KS_PASS"
+    export KEY_PASS="$DEBUG_KS_PASS"
     "$ZIPALIGN" -f -p 4 "$OUT/base.apk" "$OUT/aligned.apk"
     "$APKSIGNER" sign \
         --ks "$DEBUG_KEYSTORE" \
-        --ks-pass "pass:$DEBUG_KS_PASS" \
+        --ks-pass "env:KEYSTORE_PASS" \
         --ks-key-alias "$DEBUG_KS_ALIAS" \
-        --key-pass "pass:$DEBUG_KS_PASS" \
+        --key-pass "env:KEY_PASS" \
         --out "$DIST" \
         "$OUT/aligned.apk"
     "$APKSIGNER" verify --print-certs "$DIST"
 fi
+
+rm -f "$OUT/base.apk" "$OUT/aligned.apk"
 
 # sed reads the whole stream: `head` would close the pipe early, and under `pipefail` the
 # resulting SIGPIPE made a successful build exit 141 before the checksum was written.

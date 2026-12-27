@@ -36,4 +36,17 @@ final class AudioSessionGate {
         if (observation > 0) return DELAY;
         return ACCEPT;
     }
+
+    /**
+     * Service path for a close. A positive observation is still playing, so the close waits.
+     * Zero means the platform listed playbacks and this session was absent. Below API 31 session
+     * ids cannot be read ({@code observation < 0}): delay only when the close names the session and
+     * package this process itself accepted, and reject every other unreadable close immediately.
+     * The 1-arg {@link #onClose(int)} stays for tests that still expect {@code onClose(-1) == ACCEPT}.
+     */
+    static int onClose(int observation, boolean legacyTrusted) {
+        if (observation > 0) return DELAY;
+        if (observation == 0) return ACCEPT;
+        return legacyTrusted ? DELAY : REJECT;
+    }
 }

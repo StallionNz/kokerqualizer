@@ -15,24 +15,25 @@ jobs:
     name: Compile, test, package
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
 
       - name: Set up JDK
-        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
 
       - name: Install platform and build-tools
         run: |
+          set -euo pipefail
           COMPILE_SDK="$(sed -n 's/^compileSdk=//p' app.properties | tail -n1)"
           sdkmanager --install "platforms;android-${COMPILE_SDK}" "build-tools;36.0.0" | tail -n 5
 
       - name: Cache debug keystore (keeps the artifact signature stable across runs)
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.android/debug.keystore
           key: debug-keystore-v1
@@ -42,9 +43,10 @@ jobs:
 
       - name: Compile with all warnings
         run: |
+          set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
           COMPILE_SDK="$(sed -n 's/^compileSdk=//p' app.properties | tail -n1)"
-          javac --release 8 -Xlint:all -Xlint:-options -encoding UTF-8 \
+          javac --release 8 -Xlint:all -Xlint:-options -Xlint:-deprecation -Werror -encoding UTF-8 \
             -classpath "$SDK_ROOT/platforms/android-$COMPILE_SDK/android.jar" \
             -d build/lint $(find java build/gen -name '*.java' | sort)
 
@@ -53,6 +55,7 @@ jobs:
 
       - name: Run unit test harness
         run: |
+          set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
           COMPILE_SDK="$(sed -n 's/^compileSdk=//p' app.properties | tail -n1)"
           PLATFORM="$SDK_ROOT/platforms/android-$COMPILE_SDK/android.jar"
@@ -67,15 +70,20 @@ jobs:
             java/com/buddyapps/kokerqualizer/YouTubeUrls.java \
             java/com/buddyapps/kokerqualizer/AudioSessionGate.java \
             java/com/buddyapps/kokerqualizer/KokerWork.java \
-            tests/android/util/Base64.java tests/KokerUnitTests.java
+            java/com/buddyapps/kokerqualizer/ShakeGestureController.java \
+            tests/android/util/Base64.java \
+            tests/org/json/JSONException.java \
+            tests/org/json/JSONObject.java \
+            tests/org/json/JSONArray.java \
+            tests/KokerUnitTests.java
           java -cp "build/test:$PLATFORM" com.buddyapps.kokerqualizer.KokerUnitTests
 
       - name: Upload APK and checksum
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kokerqualizer-apk
           path: |
-            build/*.apk
+            build/kokerqualizer-*.apk
             build/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14

@@ -29,7 +29,7 @@ final class WidgetActionAuth {
                 token = prefs.getString(KEY, null);
                 if (token == null || token.isEmpty()) {
                     token = UUID.randomUUID().toString() + UUID.randomUUID().toString();
-                    prefs.edit().putString(KEY, token).apply();
+                    prefs.edit().putString(KEY, token).commit();
                 }
                 cachedToken = token;
             }

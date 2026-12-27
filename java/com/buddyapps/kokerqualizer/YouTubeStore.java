@@ -8,8 +8,10 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 import java.util.UUID;
 
 public class YouTubeStore {
@@ -33,6 +35,8 @@ public class YouTubeStore {
         public String title;
         public String channel;
         public String duration;
+        /** True when the user added this row with Save. A sync must not drop it. */
+        public boolean localSaved;
 
         public Track(String videoId, String title, String channel, String duration) {
             this.videoId = videoId != null ? videoId : "";
@@ -48,17 +52,20 @@ public class YouTubeStore {
                 o.put("title", title);
                 o.put("channel", channel);
                 o.put("duration", duration);
+                if (localSaved) o.put("localSaved", true);
             } catch (Exception ignored) {}
             return o;
         }
 
         public static Track fromJson(JSONObject o) {
-            return new Track(
+            Track t = new Track(
                     optStr(o, "videoId", ""),
                     optStr(o, "title", "Untitled"),
                     optStr(o, "channel", ""),
                     optStr(o, "duration", "")
             );
+            t.localSaved = o != null && o.optBoolean("localSaved", false);
+            return t;
         }
     }
 
@@ -351,21 +358,173 @@ public class YouTubeStore {
         return p;
     }
 
-    public synchronized void updatePlaylistTracks(String id, String fetchedTitle, List<Track> newTracks) {
+    /** Creates a local Kokerqualizer playlist (no YouTube playlist id required) and optionally adds a track. */
+    public synchronized SavedPlaylist createLocalPlaylist(String name, Track initialTrack) {
+        SavedPlaylist p = new SavedPlaylist();
+        p.id = "yt_local_" + UUID.randomUUID().toString().substring(0, 8);
+        p.playlistId = "";
+        p.sourceUrl = "";
+        p.name = (name != null && !name.trim().isEmpty()) ? name.trim() : "My Playlist";
+        p.lastSyncedMs = System.currentTimeMillis();
+        if (initialTrack != null && initialTrack.videoId != null && !initialTrack.videoId.isEmpty()) {
+            List<Track> list = new ArrayList<>(1);
+            list.add(copyLocalSaved(initialTrack));
+            p.tracks = Collections.unmodifiableList(list);
+        }
+        playlists.add(p);
+        if (state.activePlaylistId == null) {
+            state.activePlaylistId = p.id;
+            state.currentIndex = 0;
+        }
+        save();
+        return p;
+    }
+
+    /**
+     * Appends {@code track} to the saved playlist with {@code id} unless its videoId is already present.
+     * Returns true if added, false if duplicate or invalid.
+     */
+    public synchronized boolean addTrackToPlaylist(String id, Track track) {
+        if (track == null || track.videoId == null || track.videoId.isEmpty()) return false;
         SavedPlaylist p = findPlaylist(id);
-        if (p == null) return;
+        if (p == null) return false;
+        for (Track existing : p.tracks) {
+            if (track.videoId.equals(existing.videoId)) return false;
+        }
+        List<Track> next = new ArrayList<>(p.tracks.size() + 1);
+        next.addAll(p.tracks);
+        next.add(copyLocalSaved(track));
+        p.tracks = Collections.unmodifiableList(next);
+        p.lastSyncedMs = System.currentTimeMillis();
+        save();
+        return true;
+    }
+
+    public synchronized void updatePlaylistTracks(String id, String fetchedTitle, List<Track> newTracks) {
+        updatePlaylistTracks(id, fetchedTitle, newTracks, false);
+    }
+
+    /**
+     * Replaces the fetched rows, keeps locally saved tracks that upstream did not return,
+     * and re-anchors the active index by video id.
+     * A short RSS feed must not wipe a playlist that already has more than 15 tracks.
+     *
+     * @return false when the playlist is missing or the RSS result was refused
+     */
+    public synchronized boolean updatePlaylistTracks(String id, String fetchedTitle, List<Track> newTracks, boolean fromRss) {
+        SavedPlaylist p = findPlaylist(id);
+        if (p == null) return false;
+        int oldCount = p.tracks.size();
+        int newSize = newTracks == null ? 0 : newTracks.size();
+        if (fromRss && oldCount > 15 && newSize <= 15) return false;
+
+        String prevVideoId = null;
+        if (id != null && id.equals(state.activePlaylistId)
+                && state.currentIndex >= 0 && state.currentIndex < oldCount) {
+            Track prev = p.tracks.get(state.currentIndex);
+            if (prev != null) prevVideoId = prev.videoId;
+        }
+
+        List<Track> merged = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        if (newTracks != null) {
+            for (Track t : newTracks) {
+                if (t == null || t.videoId == null || t.videoId.isEmpty() || !seen.add(t.videoId)) continue;
+                merged.add(new Track(t.videoId, t.title, t.channel, t.duration));
+            }
+        }
+        for (Track old : p.tracks) {
+            if (old != null && old.localSaved && old.videoId != null
+                    && !old.videoId.isEmpty() && seen.add(old.videoId)) {
+                merged.add(copyLocalSaved(old));
+            }
+        }
+
         if (fetchedTitle != null && !fetchedTitle.trim().isEmpty()
                 && ("YouTube Playlist".equals(p.name) || p.name.isEmpty())) {
             p.name = fetchedTitle.trim();
         }
-        p.tracks = newTracks == null || newTracks.isEmpty()
-                ? Collections.emptyList()
-                : Collections.unmodifiableList(new ArrayList<>(newTracks));
+        p.tracks = merged.isEmpty() ? Collections.emptyList() : Collections.unmodifiableList(merged);
         p.lastSyncedMs = System.currentTimeMillis();
-        if (id.equals(state.activePlaylistId) && state.currentIndex >= p.tracks.size()) {
-            state.currentIndex = 0;
+        if (id != null && id.equals(state.activePlaylistId)) {
+            int idx = 0;
+            if (prevVideoId != null) {
+                for (int i = 0; i < p.tracks.size(); i++) {
+                    if (prevVideoId.equals(p.tracks.get(i).videoId)) {
+                        idx = i;
+                        break;
+                    }
+                }
+            }
+            state.currentIndex = idx;
         }
         save();
+        return true;
+    }
+
+    private static Track copyLocalSaved(Track src) {
+        Track copy = new Track(src.videoId, src.title, src.channel, src.duration);
+        copy.localSaved = true;
+        return copy;
+    }
+
+    public synchronized void setShuffle(boolean on) {
+        state.shuffle = on;
+        save();
+    }
+
+    public synchronized void setRepeatOne(boolean on) {
+        state.repeatOne = on;
+        save();
+    }
+
+    public synchronized void setPlaybackSpeed(float speed) {
+        state.playbackSpeed = EqStore.clamp(speed, 0.5f, 2.0f);
+        save();
+    }
+
+    /** Video pill and the expanded card follow the same flag. */
+    public synchronized void setVideoOnly(boolean only) {
+        state.videoOnly = only;
+        state.videoExpanded = only;
+        save();
+    }
+
+    public synchronized void setAutoSyncOnStartup(boolean on) {
+        state.autoSyncOnStartup = on;
+        save();
+    }
+
+    public synchronized void setAutoPlayOnStartup(boolean on) {
+        state.autoPlayOnStartup = on;
+        save();
+    }
+
+    public synchronized void setFullWebMode(boolean on) {
+        state.fullWebMode = on;
+        save();
+    }
+
+    /** Hot navigation path. The caller debounces {@link #save()}. */
+    public synchronized void assignLastWebUrl(String url) {
+        state.lastWebUrl = url;
+    }
+
+    /** Snapshot for readers that must not mutate the live playback flags. */
+    public synchronized YtState copyState() {
+        YtState c = new YtState();
+        c.activePlaylistId = state.activePlaylistId;
+        c.currentIndex = state.currentIndex;
+        c.autoSyncOnStartup = state.autoSyncOnStartup;
+        c.autoPlayOnStartup = state.autoPlayOnStartup;
+        c.shuffle = state.shuffle;
+        c.repeatOne = state.repeatOne;
+        c.playbackSpeed = state.playbackSpeed;
+        c.fullWebMode = state.fullWebMode;
+        c.videoExpanded = state.videoExpanded;
+        c.videoOnly = state.videoOnly;
+        c.lastWebUrl = state.lastWebUrl;
+        return c;
     }
 
     public synchronized boolean deletePlaylist(String id) {

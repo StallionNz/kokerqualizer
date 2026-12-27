@@ -5,50 +5,50 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Foreground layer: everything the launcher mask is allowed to crop.
-         Art is kept inside the 72x72 safe zone (centre 54,54). -->
+    <!-- Foreground layer: every stroke stays inside the 66dp safe circle
+         (centre 54,54; radius <= 32dp -> coordinates 22..86 including stroke width). -->
 
     <path
         android:fillColor="#00000000"
         android:strokeColor="#4439FF14"
-        android:strokeWidth="6.5"
-        android:pathData="M54,14 A40,40 0 1,0 54,94 A40,40 0 1,0 54,14 Z" />
+        android:strokeWidth="5.0"
+        android:pathData="M54,25.5 A28.5,28.5 0 1,0 54,82.5 A28.5,28.5 0 1,0 54,25.5 Z" />
 
     <path
         android:fillColor="#00000000"
         android:strokeColor="#CC39FF14"
-        android:strokeWidth="1.9"
-        android:pathData="M54,17 A37,37 0 1,0 54,91 A37,37 0 1,0 54,17 Z" />
+        android:strokeWidth="1.8"
+        android:pathData="M54,25.5 A28.5,28.5 0 1,0 54,82.5 A28.5,28.5 0 1,0 54,25.5 Z" />
 
     <path
         android:fillColor="#00000000"
         android:strokeColor="#5500E676"
-        android:strokeWidth="7.5"
+        android:strokeWidth="5.5"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M22,54 Q31,39 40,54 T58,54 T76,54 Q82,45 87,54" />
+        android:pathData="M28,54 Q36,43 44,54 T60,54 T76,54 Q78,50 80,54" />
 
     <path
         android:fillColor="#00000000"
         android:strokeColor="#6639FF14"
-        android:strokeWidth="9.5"
+        android:strokeWidth="7.5"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M22,54 C27,54 30,37 35,37 C40,37 43,71 48,71 C53,71 56,31 61,31 C66,31 69,68 74,68 C79,68 82,54 87,54" />
+        android:pathData="M28,54 C32,54 34,40 38,40 C42,40 44,68 48,68 C52,68 55,36 59,36 C63,36 66,66 70,66 C74,66 76,54 80,54" />
 
     <path
         android:fillColor="#00000000"
         android:strokeColor="#39FF14"
-        android:strokeWidth="3.8"
+        android:strokeWidth="3.2"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M22,54 C27,54 30,37 35,37 C40,37 43,71 48,71 C53,71 56,31 61,31 C66,31 69,68 74,68 C79,68 82,54 87,54" />
+        android:pathData="M28,54 C32,54 34,40 38,40 C42,40 44,68 48,68 C52,68 55,36 59,36 C63,36 66,66 70,66 C74,66 76,54 80,54" />
 
     <path
         android:fillColor="#00000000"
         android:strokeColor="#E8FFE0"
-        android:strokeWidth="1.4"
+        android:strokeWidth="1.2"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M22,54 C27,54 30,37 35,37 C40,37 43,71 48,71 C53,71 56,31 61,31 C66,31 69,68 74,68 C79,68 82,54 87,54" />
+        android:pathData="M28,54 C32,54 34,40 38,40 C42,40 44,68 48,68 C52,68 55,36 59,36 C63,36 66,66 70,66 C74,66 76,54 80,54" />
 </vector>

@@ -6,8 +6,15 @@ import android.graphics.Paint;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 
 public class SoundMorphPadView extends View {
     public interface Listener {
@@ -16,14 +23,28 @@ public class SoundMorphPadView extends View {
         void onLockedTouch();
     }
 
+    private static final long DOUBLE_TAP_WINDOW_MS = 320L;
+
     private float posX = 0f; // -1..+1
     private float posY = 0f; // -1..+1
     private int accentColor = EqStore.DEFAULT_ACCENT;
     private boolean eqActive = true;
     private boolean locked = false;
     private Listener listener;
-    private long lastTapMs = 0;
+    private long lastTapMs = 0L;
     private boolean doubleTapReset = false;
+    private boolean movedInGesture = false;
+    private float downX = 0f;
+    private float downY = 0f;
+    private float pendingTapX = 0f;
+    private float pendingTapY = 0f;
+
+    private final Handler tapHandler = new Handler(Looper.getMainLooper());
+    private final Runnable pendingTapCommit = () -> {
+        if (locked) return;
+        updateFromTouch(pendingTapX, pendingTapY);
+        if (listener != null) listener.onMorphFinished(posX, posY);
+    };
 
     private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -40,7 +61,7 @@ public class SoundMorphPadView extends View {
     public SoundMorphPadView(Context context) {
         super(context);
         bgPaint.setStyle(Paint.Style.FILL);
-        bgPaint.setColor(0xFF090C12);
+        bgPaint.setColor(UiStyle.BG_AMOLED);
 
         gridPaint.setColor(0x18FFFFFF);
         gridPaint.setStrokeWidth(UiStyle.dpf(context, 1f));
@@ -58,6 +79,8 @@ public class SoundMorphPadView extends View {
         labelPaint.setColor(UiStyle.TEXT_MUTED);
 
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        setFocusable(true);
+        setClickable(true);
         updateA11y();
     }
 
@@ -65,7 +88,11 @@ public class SoundMorphPadView extends View {
     private void updateA11y() {
         String x = posX < -0.15f ? "warm" : (posX > 0.15f ? "punchy" : "balanced");
         String y = posY < -0.15f ? "sub-bass" : (posY > 0.15f ? "vocal" : "mid");
-        setContentDescription("Sound morph pad: " + x + ", " + y + (locked ? ", locked" : ""));
+        String state = x + ", " + y + (locked ? ", locked" : "");
+        setContentDescription("Sound morph pad: " + state);
+        if (Build.VERSION.SDK_INT >= 30) {
+            setStateDescription(state);
+        }
     }
 
     public void setListener(Listener l) { this.listener = l; }
@@ -85,6 +112,93 @@ public class SoundMorphPadView extends View {
         invalidate();
     }
 
+    private boolean resetToCenter() {
+        if (locked) return false;
+        if (Math.abs(posX) < 0.001f && Math.abs(posY) < 0.001f) {
+            return false;
+        }
+        posX = 0f;
+        posY = 0f;
+        updateA11y();
+        UiStyle.hapticTick(this, getContext());
+        if (listener != null) {
+            listener.onMorphChanging(0f, 0f);
+            listener.onMorphFinished(0f, 0f);
+        }
+        invalidate();
+        return true;
+    }
+
+    private boolean nudgeCoords(float dx, float dy) {
+        if (locked) return false;
+        float nx = EqStore.clamp(posX + dx, -1f, 1f);
+        float ny = EqStore.clamp(posY + dy, -1f, 1f);
+        if (Math.abs(nx) < 0.06f) nx = 0f;
+        if (Math.abs(ny) < 0.06f) ny = 0f;
+        if (Math.abs(nx - posX) < 0.001f && Math.abs(ny - posY) < 0.001f) return false;
+        posX = nx;
+        posY = ny;
+        updateA11y();
+        if (listener != null) {
+            listener.onMorphChanging(posX, posY);
+            listener.onMorphFinished(posX, posY);
+        }
+        invalidate();
+        sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SCROLLED);
+        return true;
+    }
+
+    @Override
+    public boolean performClick() {
+        super.performClick();
+        if (resetToCenter()) {
+            sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_CLICKED);
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        info.setEnabled(!locked);
+        if (!locked) {
+            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+                    AccessibilityNodeInfo.ACTION_CLICK, "Center morph pad"));
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP);
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN);
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT);
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT);
+        }
+    }
+
+    @Override
+    public boolean performAccessibilityAction(int action, Bundle args) {
+        if (!locked) {
+            if (action == AccessibilityNodeInfo.ACTION_CLICK) {
+                performClick();
+                return true;
+            }
+            if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                    || action == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT.getId()) {
+                return nudgeCoords(0.25f, 0f);
+            }
+            if (action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                    || action == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT.getId()) {
+                return nudgeCoords(-0.25f, 0f);
+            }
+            if (action == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP.getId()) {
+                return nudgeCoords(0f, 0.25f);
+            }
+            if (action == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.getId()) {
+                return nudgeCoords(0f, -0.25f);
+            }
+        }
+        return super.performAccessibilityAction(action, args);
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
@@ -96,6 +210,7 @@ public class SoundMorphPadView extends View {
         float rad = UiStyle.dpf(getContext(), 16f);
         int col = eqActive ? accentColor : 0xFF64748B;
 
+        bgPaint.setColor(UiStyle.BG_AMOLED);
         padRect.set(pad, pad, w - pad, h - pad);
         canvas.drawRoundRect(padRect, rad, rad, bgPaint);
 
@@ -111,7 +226,7 @@ public class SoundMorphPadView extends View {
             canvas.drawLine(padRect.left, gy, padRect.right, gy, p);
         }
 
-        // Edge labels
+        // Edge labels (dynamically follow active OLED theme TEXT_MUTED)
         labelPaint.setTextAlign(Paint.Align.CENTER);
         labelPaint.setColor(posY > 0.25f ? col : UiStyle.TEXT_MUTED);
         canvas.drawText("CRYSTAL VOCAL", w * 0.5f, padRect.top + UiStyle.dpf(getContext(), 14f), labelPaint);
@@ -157,37 +272,60 @@ public class SoundMorphPadView extends View {
     }
 
     @Override
+    protected void onDetachedFromWindow() {
+        tapHandler.removeCallbacks(pendingTapCommit);
+        super.onDetachedFromWindow();
+    }
+
+    @Override
     public boolean onTouchEvent(MotionEvent e) {
         if (locked) return false;
         int a = e.getActionMasked();
+        float slop = UiStyle.dpf(getContext(), 8f);
         if (a == MotionEvent.ACTION_DOWN) {
             if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
             doubleTapReset = false;
-            long now = System.currentTimeMillis();
-            if (now - lastTapMs < 320) {
-                lastTapMs = 0;
+            movedInGesture = false;
+            downX = e.getX();
+            downY = e.getY();
+            pendingTapX = downX;
+            pendingTapY = downY;
+            tapHandler.removeCallbacks(pendingTapCommit);
+            long now = SystemClock.uptimeMillis();
+            if (now - lastTapMs < DOUBLE_TAP_WINDOW_MS) {
+                lastTapMs = 0L;
                 doubleTapReset = true;
-                posX = 0f;
-                posY = 0f;
-                UiStyle.hapticTick(this, getContext());
-                if (listener != null) {
-                    listener.onMorphChanging(0f, 0f);
-                    listener.onMorphFinished(0f, 0f);
-                }
-                invalidate();
+                resetToCenter();
                 return true;
             }
             lastTapMs = now;
-            updateFromTouch(e.getX(), e.getY());
             return true;
         } else if (a == MotionEvent.ACTION_MOVE) {
             if (doubleTapReset) return true;
+            if (!movedInGesture) {
+                if (Math.hypot(e.getX() - downX, e.getY() - downY) <= slop) {
+                    return true;
+                }
+                movedInGesture = true;
+                lastTapMs = 0L;
+                tapHandler.removeCallbacks(pendingTapCommit);
+            }
             updateFromTouch(e.getX(), e.getY());
             return true;
         } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
             if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
-            if (!doubleTapReset && listener != null) listener.onMorphFinished(posX, posY);
+            if (!doubleTapReset) {
+                if (movedInGesture) {
+                    if (listener != null) listener.onMorphFinished(posX, posY);
+                } else if (a == MotionEvent.ACTION_UP) {
+                    // Wait out the double-tap window before jumping on a stationary tap so
+                    // double-tap-to-center never spikes audio or pushes a bogus Undo step.
+                    tapHandler.removeCallbacks(pendingTapCommit);
+                    tapHandler.postDelayed(pendingTapCommit, DOUBLE_TAP_WINDOW_MS);
+                }
+            }
             doubleTapReset = false;
+            movedInGesture = false;
             return true;
         }
         return super.onTouchEvent(e);

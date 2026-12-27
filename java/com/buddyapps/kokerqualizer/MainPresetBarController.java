@@ -66,7 +66,12 @@ class MainPresetBarController {
         colorDot.setOnClickListener(v -> {
             UiStyle.hapticTick(v, ctx);
             EqStore.EqPreset p = store.getActivePreset();
-            if (p != null) DrawerPanels.showColorPicker(ctx, store, p, host.drawerHost());
+            if (p == null) return;
+            if (activePresetLocked(p)) {
+                KokerStatus.show(ctx, R.string.status_preset_locked);
+                return;
+            }
+            DrawerPanels.showColorPicker(ctx, store, p, host.drawerHost());
         });
         row.addView(colorDot, dLp);
 
@@ -85,11 +90,7 @@ class MainPresetBarController {
                 float dx = ev.getRawX() - downX[0];
                 if (Math.abs(dx) > UiStyle.dpf(ctx, 42f)) {
                     UiStyle.hapticTick(v, ctx);
-                    store.cyclePreset(dx < 0 ? 1 : -1);
-                    engine.setAbFlatCompare(false);
-                    engine.triggerSmoothRamp();
-                    EqService.startOrRefresh(ctx);
-                    host.refreshDeck(true);
+                    onBannerSwipe(dx < 0 ? 1 : -1);
                     return true;
                 }
             }
@@ -98,7 +99,12 @@ class MainPresetBarController {
         nameTv.setOnClickListener(v -> {
             UiStyle.hapticTick(v, ctx);
             EqStore.EqPreset p = store.getActivePreset();
-            if (p != null) DrawerPanels.showRenameDialog(ctx, store, p, host.drawerHost());
+            if (p == null) return;
+            if (activePresetLocked(p)) {
+                KokerStatus.show(ctx, R.string.status_preset_locked);
+                return;
+            }
+            DrawerPanels.showRenameDialog(ctx, store, p, host.drawerHost());
         });
         row.addView(nameTv, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -108,8 +114,15 @@ class MainPresetBarController {
             UiStyle.hapticTick(v, ctx);
             EqStore.EqPreset p = store.getActivePreset();
             if (p == null) return;
+            if (activePresetLocked(p)) {
+                KokerStatus.show(ctx, R.string.status_preset_locked);
+                return;
+            }
             p.favorite = !p.favorite;
-            store.addOrUpdatePreset(p);
+            if (!store.addOrUpdatePreset(p)) {
+                KokerStatus.show(ctx, R.string.status_preset_locked);
+                return;
+            }
             host.refreshDeck(false);
         });
         LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(
@@ -124,6 +137,23 @@ class MainPresetBarController {
         });
         row.addView(saveBtn);
         return row;
+    }
+
+    /** Swipe-to-cycle matches a chip tap: drop undo history and the morph-pad base first. */
+    private void onBannerSwipe(int delta) {
+        undo.clear();
+        host.resetMorphPadBase();
+        store.cyclePreset(delta);
+        engine.setAbFlatCompare(false);
+        engine.triggerSmoothRamp();
+        EqService.startOrRefresh(ctx);
+        host.refreshDeck(true);
+    }
+
+    private boolean activePresetLocked(EqStore.EqPreset p) {
+        if (p == null || p.id == null) return false;
+        EqStore.Settings s = store.getSettings();
+        return s.presetLocked && p.id.equals(s.activePresetId);
     }
 
     View buildStrip() {

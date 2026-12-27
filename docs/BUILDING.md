@@ -43,7 +43,7 @@ ls -l "$PLATFORM"
 ```
 AndroidManifest.xml          manifest (package com.buddyapps.kokerqualizer)
 app.properties               versionCode / versionName / minSdk / targetSdk / compileSdk
-java/com/buddyapps/kokerqualizer/*.java     35 sources
+java/com/buddyapps/kokerqualizer/*.java     60 sources
 res/drawable, res/layout, res/mipmap-anydpi-v26, res/values, res/xml
 tests/                       plain-Java harness (not shipped in the APK)
 ```
@@ -51,8 +51,8 @@ tests/                       plain-Java harness (not shipped in the APK)
 `app.properties` is read by the build, not by Android. Defaults to use when generating anything:
 
 ```properties
-versionCode=34
-versionName=2.0.3
+versionCode=72
+versionName=2.0.18
 minSdk=28
 targetSdk=36
 compileSdk=36
@@ -147,9 +147,9 @@ keytool -genkeypair -v -keystore koker-release.jks -alias koker \
 
 "$BT/apksigner" sign \
     --ks koker-release.jks --ks-key-alias koker \
-    --out kokerqualizer-v2.0.3.apk aligned.apk
+    --out kokerqualizer-2.0.18.apk aligned.apk
 
-"$BT/apksigner" verify --print-certs kokerqualizer-v2.0.3.apk
+"$BT/apksigner" verify --print-certs kokerqualizer-2.0.18.apk
 ```
 
 `*.jks` and `*.keystore` are in `.gitignore` ([audit P4-7](AUDIT-2026-12-04.md#p4-7)), so a
@@ -169,9 +169,9 @@ If the build already on the phone was signed with a different key, `adb install 
 ## Verify the artifact
 
 ```bash
-"$BT/aapt2" dump badging kokerqualizer-v2.0.3.apk | head -20
-"$BT/aapt2" dump permissions kokerqualizer-v2.0.3.apk
-sha256sum kokerqualizer-v2.0.3.apk > SHA256SUMS.txt
+"$BT/aapt2" dump badging build/kokerqualizer-2.0.18.apk | sed -n '1,20p'
+"$BT/aapt2" dump permissions build/kokerqualizer-2.0.18.apk
+( cd build && sha256sum kokerqualizer-2.0.18.apk > SHA256SUMS.txt )
 ```
 
 Check, every release:
@@ -197,8 +197,15 @@ javac --release 8 -classpath "$PLATFORM" -d build/test \
     java/com/buddyapps/kokerqualizer/MeasurementAnalyzer.java \
     java/com/buddyapps/kokerqualizer/YouTubeStore.java \
     java/com/buddyapps/kokerqualizer/YouTubePlaylistSync.java \
-    java/com/buddyapps/kokerqualizer/YouTubePlayerView.java \
-    tests/android/util/Base64.java tests/KokerUnitTests.java
+    java/com/buddyapps/kokerqualizer/YouTubeUrls.java \
+    java/com/buddyapps/kokerqualizer/AudioSessionGate.java \
+    java/com/buddyapps/kokerqualizer/KokerWork.java \
+    java/com/buddyapps/kokerqualizer/ShakeGestureController.java \
+    tests/android/util/Base64.java \
+    tests/org/json/JSONException.java \
+    tests/org/json/JSONObject.java \
+    tests/org/json/JSONArray.java \
+    tests/KokerUnitTests.java
 java -cp "build/test:$PLATFORM" com.buddyapps.kokerqualizer.KokerUnitTests
 ```
 

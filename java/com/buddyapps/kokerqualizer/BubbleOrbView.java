@@ -8,6 +8,7 @@ import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.view.View;
 
 import java.util.ArrayList;
@@ -19,6 +20,8 @@ import java.util.Random;
  * and customizable glowing monogram.
  */
 public class BubbleOrbView extends View {
+    private static final int AURORA_BUCKETS = 24;
+
     private static class DustMote {
         float kx, ky;             // Target normalized position along the 'K' (-1..1)
         float scatterX, scatterY; // Outward dissolve drift vector
@@ -29,12 +32,15 @@ public class BubbleOrbView extends View {
     }
 
     private int accent = UiStyle.ACCENT_GREEN;
+    private int orbTheme = EqStore.ORB_THEME_EMERALD;
+    private int doubleTapAction = EqStore.ORB_DT_POPUP;
     private boolean eqOn = true;
     private boolean open = false;
     private boolean beatReactive = true;
     private String monogram = "K";
     private boolean animating = false;
-    private final long startTimeMs = System.currentTimeMillis();
+    private boolean tickScheduled = false;
+    private final long startTimeMs = SystemClock.uptimeMillis();
 
     private final DustMote[] motes;
     private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -53,22 +59,31 @@ public class BubbleOrbView extends View {
     private final RectF bounceRect = new RectF();
 
     private int cachedW = -1;
+    private int cachedH = -1;
     private int cachedAccent = 0;
     private boolean cachedEqOn = false;
+    private boolean cachedAuroraEq = false;
+
+    // Cached 24-step Aurora shader ring: zero RadialGradient allocations per frame once warmed up.
+    private final Shader[] auroraSphereShaders = new Shader[AURORA_BUCKETS];
+    private final Shader[] auroraAuraShaders = new Shader[AURORA_BUCKETS];
+    private final Shader[] auroraSpecShaders = new Shader[AURORA_BUCKETS];
+    private final int[] auroraBucketColors = new int[AURORA_BUCKETS];
 
     private final PowerManager powerMgr;
 
     private final Runnable frameTick = new Runnable() {
         @Override
         public void run() {
+            tickScheduled = false;
             if (!animating) return;
-            boolean interactive = (powerMgr == null || powerMgr.isInteractive()) && getWindowVisibility() == VISIBLE;
-            if (interactive) {
+            if (isInteractiveAndVisible()) {
                 invalidate();
-                postDelayed(this, 33); // 30fps while screen is awake
-            } else {
-                postDelayed(this, 1000); // Sleep quietly while screen is off (saves battery)
+                tickScheduled = true;
+                postDelayed(this, 33); // 30fps while screen is awake and orb is visible
             }
+            // When screen is off or window is hidden, stop polling completely;
+            // onWindowVisibilityChanged / wakeAnimationIfInteractive() restarts it on screen-on.
         }
     };
 
@@ -103,16 +118,40 @@ public class BubbleOrbView extends View {
         motes = createMotes();
 
         // The orb is pure canvas, and it is the only control on screen while floating over
-        // another app, so it needs a spoken label (audit P3-1).
+        // another app, so it must be focusable, clickable, and clearly described (audit P3-1).
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        setFocusable(true);
+        setClickable(true);
         updateA11y();
     }
 
+    @Override
+    public boolean performClick() {
+        return super.performClick();
+    }
+
+    public void setDoubleTapAction(int dtAction) {
+        if (this.doubleTapAction != dtAction) {
+            this.doubleTapAction = dtAction;
+            updateA11y();
+        }
+    }
+
     private void updateA11y() {
+        String dtDesc;
+        if (doubleTapAction == EqStore.ORB_DT_NEXT) {
+            dtDesc = "Double-tap shortcut: next track.";
+        } else if (doubleTapAction == EqStore.ORB_DT_TOGGLE_EQ) {
+            dtDesc = "Double-tap shortcut: toggle equalizer.";
+        } else if (doubleTapAction == EqStore.ORB_DT_CAR) {
+            dtDesc = "Double-tap shortcut: open Car Mode.";
+        } else {
+            dtDesc = "";
+        }
         setContentDescription("Kokerqualizer floating control. "
                 + (eqOn ? "Equalizer on. " : "Equalizer off. ")
-                + (open ? "Panel open. " : "")
-                + "Double-tap to open the equalizer.");
+                + (open ? "Panel open. Activate to close." : "Activate to open quick mixer.")
+                + (dtDesc.isEmpty() ? "" : (" " + dtDesc)));
     }
 
     private DustMote[] createMotes() {
@@ -170,69 +209,174 @@ public class BubbleOrbView extends View {
 
     public void updateVisual(int accentColor, boolean eqActive, boolean isExpanded,
                              String customLetter, boolean beatReact) {
+        updateVisual(accentColor, eqActive, isExpanded, customLetter, beatReact, EqStore.ORB_THEME_EMERALD);
+    }
+
+    public void updateVisual(int accentColor, boolean eqActive, boolean isExpanded,
+                             String customLetter, boolean beatReact, int theme) {
         this.accent = accentColor;
+        this.orbTheme = Math.max(0, Math.min(EqStore.ORB_THEME_COUNT - 1, theme));
         this.eqOn = eqActive;
         this.open = isExpanded;
         this.beatReactive = beatReact;
         this.monogram = EqStore.firstCodePoint(customLetter, "K");
-        cachedW = -1; // refresh gradients
+        cachedAccent = 0; // force static shader refresh if color changed
         updateA11y();
+        wakeAnimationIfInteractive();
         postInvalidate();
+    }
+
+    private boolean isInteractiveAndVisible() {
+        return (powerMgr == null || powerMgr.isInteractive()) && getWindowVisibility() == VISIBLE;
+    }
+
+    public void wakeAnimationIfInteractive() {
+        if (!animating || tickScheduled) return;
+        if (isInteractiveAndVisible()) {
+            tickScheduled = true;
+            post(frameTick);
+        }
+    }
+
+    private static int tintScale(int argb, float factor, int alpha) {
+        int r = Math.min(255, Math.round(((argb >> 16) & 0xFF) * factor));
+        int g = Math.min(255, Math.round(((argb >> 8) & 0xFF) * factor));
+        int b = Math.min(255, Math.round((argb & 0xFF) * factor));
+        return ((alpha & 0xFF) << 24) | (r << 16) | (g << 8) | b;
+    }
+
+    private static int blendWithWhite(int argb, float whiteFrac, int alpha) {
+        float inv = 1f - whiteFrac;
+        int r = Math.min(255, Math.round(((argb >> 16) & 0xFF) * inv + 255f * whiteFrac));
+        int g = Math.min(255, Math.round(((argb >> 8) & 0xFF) * inv + 255f * whiteFrac));
+        int b = Math.min(255, Math.round((argb & 0xFF) * inv + 255f * whiteFrac));
+        return ((alpha & 0xFF) << 24) | (r << 16) | (g << 8) | b;
+    }
+
+    private static int auroraColorAt(float tSec) {
+        float phase = ((tSec * 0.45f) % 4f + 4f) % 4f;
+        int[] stops = {0xFF00FFA3, 0xFF00E5FF, 0xFFB388FF, 0xFFFF2E93};
+        int idx = ((int) phase) & 3;
+        int next = (idx + 1) & 3;
+        float f = phase - (int) phase;
+        int c1 = stops[idx], c2 = stops[next];
+        int r = Math.round(((c1 >> 16) & 0xFF) + (((c2 >> 16) & 0xFF) - ((c1 >> 16) & 0xFF)) * f);
+        int g = Math.round(((c1 >> 8) & 0xFF) + (((c2 >> 8) & 0xFF) - ((c1 >> 8) & 0xFF)) * f);
+        int b = Math.round((c1 & 0xFF) + ((c2 & 0xFF) - (c1 & 0xFF)) * f);
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
     }
 
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         animating = true;
+        tickScheduled = false;
         removeCallbacks(frameTick);
-        post(frameTick);
+        wakeAnimationIfInteractive();
     }
 
     @Override
     protected void onDetachedFromWindow() {
         animating = false;
+        tickScheduled = false;
         removeCallbacks(frameTick);
         super.onDetachedFromWindow();
     }
 
-    private void ensureShaders(float cx, float cy, float r, int col) {
-        if (cachedW == getWidth() && cachedAccent == col && cachedEqOn == eqOn) return;
-        cachedW = getWidth();
-        cachedAccent = col;
-        cachedEqOn = eqOn;
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility == VISIBLE) {
+            wakeAnimationIfInteractive();
+        } else {
+            tickScheduled = false;
+            removeCallbacks(frameTick);
+        }
+    }
 
-        // Grounded 3D drop shadow
+    private void ensureShadowShader(float cx, float cy, float r) {
+        int w = getWidth();
+        int h = getHeight();
+        if (cachedW == w && cachedH == h) return;
+        cachedW = w;
+        cachedH = h;
+        cachedAccent = 0;
+        for (int i = 0; i < AURORA_BUCKETS; i++) {
+            auroraSphereShaders[i] = null;
+            auroraAuraShaders[i] = null;
+            auroraSpecShaders[i] = null;
+            auroraBucketColors[i] = 0;
+        }
         shadowPaint.setShader(new RadialGradient(
                 cx + r * 0.10f, cy + r * 0.16f, r * 1.24f,
                 new int[]{0xBB000000, 0x55000000, 0x00000000},
                 new float[]{0.45f, 0.78f, 1.0f},
                 Shader.TileMode.CLAMP));
+    }
 
-        // Deep 3D emerald-obsidian crystal volumetric sphere shading
-        int hiCore = eqOn ? 0xFF226119 : 0xFF143810;
-        int midBody = eqOn ? 0xFF0A2807 : 0xFF071A06;
-        int deepCore = 0xFF030D03;
-        int midTint = eqOn ? 0xF0115E09 : 0xE60B3606;
-        int rimTint = eqOn ? 0xFF2EE012 : 0xFF196E0B;
-        spherePaint.setShader(new RadialGradient(
+    private Shader buildSphereShader(float cx, float cy, float r, int col, boolean active) {
+        int hiCore = tintScale(col, active ? 0.36f : 0.22f, 0xFF);
+        int midBody = tintScale(col, active ? 0.16f : 0.10f, 0xFF);
+        int deepCore = tintScale(col, 0.05f, 0xFF);
+        int midTint = tintScale(col, active ? 0.34f : 0.20f, 0xF0);
+        int rimTint = tintScale(col, active ? 0.88f : 0.45f, 0xFF);
+        return new RadialGradient(
                 cx - r * 0.30f, cy - r * 0.34f, r * 1.32f,
                 new int[]{hiCore, midBody, deepCore, midTint, rimTint},
                 new float[]{0.0f, 0.28f, 0.62f, 0.84f, 1.0f},
-                Shader.TileMode.CLAMP));
+                Shader.TileMode.CLAMP);
+    }
 
-        // Cached outer volumetric neon-green aura shader (modulate alpha per frame -> zero allocations in onDraw)
-        auraPaint.setShader(new RadialGradient(
+    private Shader buildAuraShader(float cx, float cy, float r, int col) {
+        return new RadialGradient(
                 cx, cy, r * 1.38f,
                 new int[]{EqStore.withAlpha(col, 255), EqStore.withAlpha(col, 130), 0x00000000},
                 new float[]{0.54f, 0.80f, 1.0f},
-                Shader.TileMode.CLAMP));
+                Shader.TileMode.CLAMP);
+    }
 
-        // Glossy curved upper-left crystal glass dome highlight
-        specPaint.setShader(new RadialGradient(
+    private Shader buildSpecShader(float cx, float cy, float r, int col) {
+        return new RadialGradient(
                 cx - r * 0.34f, cy - r * 0.42f, r * 0.58f,
-                new int[]{0xAAEEFFEA, 0x4839FF14, 0x00FFFFFF},
+                new int[]{0xAAFFFFFF, EqStore.withAlpha(col, 72), 0x00FFFFFF},
                 new float[]{0.0f, 0.50f, 1.0f},
-                Shader.TileMode.CLAMP));
+                Shader.TileMode.CLAMP);
+    }
+
+    private void ensureStaticShaders(float cx, float cy, float r, int col) {
+        ensureShadowShader(cx, cy, r);
+        if (cachedAccent == col && cachedEqOn == eqOn) return;
+        cachedAccent = col;
+        cachedEqOn = eqOn;
+        spherePaint.setShader(buildSphereShader(cx, cy, r, col, eqOn));
+        auraPaint.setShader(buildAuraShader(cx, cy, r, col));
+        specPaint.setShader(buildSpecShader(cx, cy, r, col));
+    }
+
+    private int ensureAuroraBucketShaders(float cx, float cy, float r, float tSec) {
+        ensureShadowShader(cx, cy, r);
+        if (cachedAuroraEq != eqOn) {
+            cachedAuroraEq = eqOn;
+            for (int i = 0; i < AURORA_BUCKETS; i++) {
+                auroraSphereShaders[i] = null;
+                auroraAuraShaders[i] = null;
+                auroraSpecShaders[i] = null;
+            }
+        }
+        float phase = ((tSec * 0.45f) % 4f + 4f) % 4f;
+        int bucket = Math.min(AURORA_BUCKETS - 1, (int) ((phase / 4f) * AURORA_BUCKETS));
+        if (auroraSphereShaders[bucket] == null) {
+            float quantizedSec = (bucket * (4f / AURORA_BUCKETS)) / 0.45f;
+            int bucketCol = auroraColorAt(quantizedSec);
+            auroraBucketColors[bucket] = bucketCol;
+            auroraSphereShaders[bucket] = buildSphereShader(cx, cy, r, bucketCol, true);
+            auroraAuraShaders[bucket] = buildAuraShader(cx, cy, r, bucketCol);
+            auroraSpecShaders[bucket] = buildSpecShader(cx, cy, r, bucketCol);
+        }
+        spherePaint.setShader(auroraSphereShaders[bucket]);
+        auraPaint.setShader(auroraAuraShaders[bucket]);
+        specPaint.setShader(auroraSpecShaders[bucket]);
+        return auroraBucketColors[bucket];
     }
 
     @Override
@@ -245,10 +389,15 @@ public class BubbleOrbView extends View {
         float cx = w * 0.5f;
         float cy = h * 0.5f;
         float r = Math.min(w, h) * 0.36f;
-        int col = eqOn ? accent : 0xFF1F8F0C;
-        ensureShaders(cx, cy, r, col);
-
-        float tSec = (System.currentTimeMillis() - startTimeMs) / 1000f;
+        float tSec = Math.max(0f, (SystemClock.uptimeMillis() - startTimeMs) / 1000f);
+        int col;
+        if (orbTheme == EqStore.ORB_THEME_AURORA && eqOn) {
+            col = ensureAuroraBucketShaders(cx, cy, r, tSec);
+        } else {
+            int baseCol = EqStore.orbThemeColor(orbTheme, accent);
+            col = eqOn ? baseCol : tintScale(baseCol, 0.52f, 0xFF);
+            ensureStaticShaders(cx, cy, r, col);
+        }
         float beatBoost = (eqOn && beatReactive) ? EqEngine.get(getContext()).getLiveBassEnergy() : 0f;
 
         // Hypnotic 4.2-second materialize -> glow pulse -> dissolve & vanish cycle for the monogram
@@ -308,10 +457,10 @@ public class BubbleOrbView extends View {
         // 6. Mid-depth & Foreground 3D Stardust Particles
         drawMotesLayer(canvas, cx, cy, r, col, tSec, kAlpha, isDefaultK ? scatterAmt : 1.0f, -0.15f, 2f);
 
-        // 7. Outer Fresnel glass rim + crisp neon specular edge
+        // 7. Outer Fresnel glass rim + crisp neon specular edge (tinted from active orb theme color)
         rimGlowPaint.setColor(EqStore.withAlpha(col, Math.min(255, Math.round((open ? 175 : (eqOn ? 115 : 58)) + kAlpha * 65 + beatBoost * 55))));
         canvas.drawCircle(cx, cy, r, rimGlowPaint);
-        rimPaint.setColor(open ? 0xEECCFFBF : EqStore.withAlpha(col, eqOn ? 245 : 175));
+        rimPaint.setColor(open ? blendWithWhite(col, 0.72f, 0xEE) : EqStore.withAlpha(col, eqOn ? 245 : 175));
         canvas.drawCircle(cx, cy, r, rimPaint);
 
         // 8. Curved glossy 3D upper-left glass dome reflection

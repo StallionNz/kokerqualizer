@@ -1,6 +1,8 @@
 package com.buddyapps.kokerqualizer;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
@@ -10,7 +12,7 @@ import java.util.Locale;
 
 /**
  * Owns the quick Bass/Treble tilt card (audit P5-7): two −6..+6 dB seek bars that edit the active
- * preset live, honour Preset Lock, and record one undo entry per drag.
+ * preset live, honour Preset Lock, throttle DSP applies, and record one undo entry per drag.
  */
 class MainTiltController {
     interface Host {
@@ -32,6 +34,17 @@ class MainTiltController {
     private LinearLayout card;
     private TextView bassLbl, trebleLbl;
     private SeekBar bassSeek, trebleSeek;
+    private boolean syncing = false;
+
+    private final Handler dragHandler = new Handler(Looper.getMainLooper());
+    private boolean dragApplyScheduled = false;
+    private final Runnable dragApplyTask = new Runnable() {
+        @Override public void run() {
+            dragApplyScheduled = false;
+            engine.applyCurrent();
+            host.updateTelemetry();
+        }
+    };
 
     MainTiltController(Context ctx, EqStore store, EqEngine engine,
                        MainUndoController undo, Host host) {
@@ -42,6 +55,24 @@ class MainTiltController {
         this.host = host;
     }
 
+    private void applyDragThrottled() {
+        if (dragApplyScheduled) return;
+        dragApplyScheduled = true;
+        dragHandler.postDelayed(dragApplyTask, 32L);
+    }
+
+    private void flushDragApply() {
+        dragHandler.removeCallbacks(dragApplyTask);
+        dragApplyScheduled = false;
+        engine.applyCurrent();
+        host.updateTelemetry();
+    }
+
+    void cancelPendingDrags() {
+        dragHandler.removeCallbacks(dragApplyTask);
+        dragApplyScheduled = false;
+    }
+
     View buildCard() {
         card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -49,6 +80,10 @@ class MainTiltController {
                 UiStyle.dp(ctx, 1), UiStyle.dp(ctx, 18)));
         card.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8),
                 UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 8));
+        card.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {}
+            @Override public void onViewDetachedFromWindow(View v) { cancelPendingDrags(); }
+        });
 
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -61,27 +96,42 @@ class MainTiltController {
         bassLbl.setTypeface(null, android.graphics.Typeface.BOLD);
         bCol.addView(bassLbl);
         bassSeek = new SeekBar(ctx);
+        bassSeek.setId(View.generateViewId());
         bassSeek.setMax(120);
+        bassSeek.setContentDescription("Bass Tilt");
+        bassLbl.setLabelFor(bassSeek.getId());
         bassSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar sb, int prog, boolean fromUser) {
-                if (!fromUser) return;
+                if (!fromUser || syncing) return;
                 EqStore.EqPreset p = store.getActivePreset();
                 if (p == null) return;
                 if (store.getSettings().presetLocked) {
+                    cancelPendingDrags();
+                    syncing = true;
                     sb.setProgress(Math.round((p.bassTiltDb + 6f) * 10f));
+                    syncing = false;
                     host.showLockedToast();
                     return;
                 }
+                if (engine.getCompareMode() == 2) {
+                    engine.setAbFlatCompare(false);
+                }
                 undo.beginDrag(p);
                 p.bassTiltDb = Math.round(((prog - 60) / 10f) * 10f) / 10f;
-                bassLbl.setText(String.format(Locale.US, "Bass Tilt: %+.1f dB", p.bassTiltDb));
-                engine.applyCurrent();
-                host.updateTelemetry();
+                String lbl = String.format(Locale.US, "Bass Tilt: %+.1f dB", p.bassTiltDb);
+                bassLbl.setText(lbl);
+                bassSeek.setContentDescription(lbl);
+                applyDragThrottled();
             }
 
             @Override public void onStartTrackingTouch(SeekBar sb) {}
 
             @Override public void onStopTrackingTouch(SeekBar sb) {
+                if (store.getSettings().presetLocked || !undo.isDragging()) {
+                    cancelPendingDrags();
+                    return;
+                }
+                flushDragApply();
                 host.onDragCommitted();
             }
         });
@@ -95,27 +145,42 @@ class MainTiltController {
         trebleLbl.setTypeface(null, android.graphics.Typeface.BOLD);
         tCol.addView(trebleLbl);
         trebleSeek = new SeekBar(ctx);
+        trebleSeek.setId(View.generateViewId());
         trebleSeek.setMax(120);
+        trebleSeek.setContentDescription("Treble Tilt");
+        trebleLbl.setLabelFor(trebleSeek.getId());
         trebleSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar sb, int prog, boolean fromUser) {
-                if (!fromUser) return;
+                if (!fromUser || syncing) return;
                 EqStore.EqPreset p = store.getActivePreset();
                 if (p == null) return;
                 if (store.getSettings().presetLocked) {
+                    cancelPendingDrags();
+                    syncing = true;
                     sb.setProgress(Math.round((p.trebleTiltDb + 6f) * 10f));
+                    syncing = false;
                     host.showLockedToast();
                     return;
                 }
+                if (engine.getCompareMode() == 2) {
+                    engine.setAbFlatCompare(false);
+                }
                 undo.beginDrag(p);
                 p.trebleTiltDb = Math.round(((prog - 60) / 10f) * 10f) / 10f;
-                trebleLbl.setText(String.format(Locale.US, "Treble Tilt: %+.1f dB", p.trebleTiltDb));
-                engine.applyCurrent();
-                host.updateTelemetry();
+                String lbl = String.format(Locale.US, "Treble Tilt: %+.1f dB", p.trebleTiltDb);
+                trebleLbl.setText(lbl);
+                trebleSeek.setContentDescription(lbl);
+                applyDragThrottled();
             }
 
             @Override public void onStartTrackingTouch(SeekBar sb) {}
 
             @Override public void onStopTrackingTouch(SeekBar sb) {
+                if (store.getSettings().presetLocked || !undo.isDragging()) {
+                    cancelPendingDrags();
+                    return;
+                }
+                flushDragApply();
                 host.onDragCommitted();
             }
         });
@@ -123,7 +188,7 @@ class MainTiltController {
 
         LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        colLp.rightMargin = UiStyle.dp(ctx, 8);
+        colLp.setMarginEnd(UiStyle.dp(ctx, 8));
         row.addView(bCol, colLp);
         row.addView(tCol, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -139,12 +204,27 @@ class MainTiltController {
     /** Show/hide the card and mirror the active preset's tilt values onto the bars. */
     void sync(EqStore.Settings s, EqStore.EqPreset p, int accent) {
         if (card == null) return;
+        card.setBackground(UiStyle.roundRect(UiStyle.SURFACE_CARD, UiStyle.BORDER_SUBTLE,
+                UiStyle.dp(ctx, 1), UiStyle.dp(ctx, 18)));
         card.setVisibility(s.tiltBarVisible ? View.VISIBLE : View.GONE);
-        bassLbl.setText(String.format(Locale.US, "Bass Tilt: %+.1f dB", p.bassTiltDb));
+        int resolvedAccent = UiStyle.resolveAccent(s, p);
+
+        bassLbl.setTextColor(UiStyle.TEXT_SECONDARY);
+        trebleLbl.setTextColor(UiStyle.TEXT_SECONDARY);
+
+        String bassTxt = String.format(Locale.US, "Bass Tilt: %+.1f dB", p.bassTiltDb);
+        String trebleTxt = String.format(Locale.US, "Treble Tilt: %+.1f dB", p.trebleTiltDb);
+        bassLbl.setText(bassTxt);
+        trebleLbl.setText(trebleTxt);
+        bassSeek.setContentDescription(bassTxt);
+        trebleSeek.setContentDescription(trebleTxt);
+
+        syncing = true;
         bassSeek.setProgress(Math.round((p.bassTiltDb + 6f) * 10f));
-        UiStyle.tintSeekBar(bassSeek, accent);
-        trebleLbl.setText(String.format(Locale.US, "Treble Tilt: %+.1f dB", p.trebleTiltDb));
         trebleSeek.setProgress(Math.round((p.trebleTiltDb + 6f) * 10f));
-        UiStyle.tintSeekBar(trebleSeek, accent);
+        syncing = false;
+
+        UiStyle.tintSeekBar(bassSeek, resolvedAccent);
+        UiStyle.tintSeekBar(trebleSeek, resolvedAccent);
     }
 }

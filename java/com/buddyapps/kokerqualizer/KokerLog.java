@@ -115,4 +115,14 @@ public final class KokerLog {
             recorded = 0;
         }
     }
+
+    /** One-line, bounded technical detail for read-only Health Check rows. */
+    public static String clipForHealth(String raw, int maxChars) {
+        if (raw == null) return "";
+        String s = raw.trim().replace('\n', ' ').replace('\r', ' ');
+        int limit = Math.max(1, maxChars);
+        if (s.codePointCount(0, s.length()) <= limit) return s;
+        int end = s.offsetByCodePoints(0, limit - 1);
+        return s.substring(0, end) + "…";
+    }
 }

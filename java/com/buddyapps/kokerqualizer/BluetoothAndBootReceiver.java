@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothDevice;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
 import android.os.SystemClock;
 
 /**
@@ -42,7 +43,20 @@ public class BluetoothAndBootReceiver extends BroadcastReceiver {
 
         if (Intent.ACTION_BOOT_COMPLETED.equals(action)) {
             if (store.getSettings().startOnBoot) {
-                EqService.startOrRefresh(context);
+                // targetSdk 36: a mediaPlayback FGS started from BOOT_COMPLETED is blocked on API 35+.
+                if (Build.VERSION.SDK_INT >= 35) {
+                    KokerLog.w("KokerBoot", "skipped mediaPlayback foreground start from BOOT_COMPLETED");
+                    try {
+                        EqEngine.get(context).applyCurrent();
+                    } catch (Throwable t) {
+                        KokerLog.w("KokerBoot", "boot applyCurrent failed", t);
+                    }
+                    KokerWidgetProvider.updateAll(context);
+                    KokerMiniWidgetProvider.updateAll(context);
+                    EqTileService.requestRefresh(context);
+                } else {
+                    EqService.startOrRefresh(context);
+                }
             }
             return;
         }
@@ -74,15 +88,18 @@ public class BluetoothAndBootReceiver extends BroadcastReceiver {
         try {
             address = dev.getAddress();
             name = dev.getName();
-        } catch (SecurityException ignored) {
+        } catch (SecurityException e) {
+            KokerLog.w("KokerBt", "Bluetooth device address unavailable", e);
             return;
         }
         if (address == null || address.isEmpty()) return;
         if (isDuplicate(serviceAction + "|" + address)) return;
 
         EqStore store = EqStore.get(context);
+        EqStore.Settings s = store.getSettings();
         EqStore.BtDeviceRule rule = store.findBtRule(address);
-        if (rule == null || !rule.autoStart) return;
+        boolean forward = (rule != null && rule.autoStart) || s.btAutoSwitch || s.outputProfilesEnabled;
+        if (!forward) return;
 
         Intent svc = new Intent(context, EqService.class);
         svc.setAction(serviceAction);
@@ -92,19 +109,20 @@ public class BluetoothAndBootReceiver extends BroadcastReceiver {
         try {
             context.startForegroundService(svc);
         } catch (Throwable t) {
-            // Android 14+ background FGS restriction fallback: apply rule directly without crashing
+            KokerLog.w("KokerBt", "Bluetooth foreground start blocked", t);
+            // Android 14+ background FGS restriction fallback: apply the same route without crashing.
             if (EqService.ACTION_BT_CONNECTED.equals(serviceAction)) {
-                EqService.applyBtRuleDirect(context, rule, true);
-            } else {
-                String phoneId = store.getSettings().phonePresetId;
-                if (phoneId != null && store.findPreset(phoneId) != null) {
-                    store.updateSettings(s -> s.activePresetId = phoneId);
-                    EqEngine.get(context).setAbFlatCompare(false);
-                    EqEngine.get(context).applyCurrent();
-                    KokerWidgetProvider.updateAll(context);
-                    KokerMiniWidgetProvider.updateAll(context);
-                    EqTileService.requestRefresh(context);
+                if (rule != null && rule.autoStart) {
+                    EqService.applyBtRuleDirect(context, rule, true);
+                } else {
+                    EqService.applyRoutedPreset(context, EqStore.OUTPUT_BT, true);
                 }
+            } else {
+                int type = EqStore.OUTPUT_SPEAKER;
+                try {
+                    type = EqEngine.get(context).getActiveOutputType();
+                } catch (Throwable ignored) {}
+                EqService.applyRoutedPreset(context, type, false);
             }
         }
     }

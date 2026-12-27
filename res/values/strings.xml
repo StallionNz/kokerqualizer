@@ -19,7 +19,7 @@
     <string name="perm_notif_why">The ongoing notification hosts the EQ bypass and previous/next controls, and keeps the audio engine visible while it runs.</string>
     <string name="perm_notif_without">Background controls are unavailable. The equalizer still runs.</string>
     <string name="perm_loc_title">Location access</string>
-    <string name="perm_loc_why">Car Mode shows a GPS speed pill and can raise the highway boost above 50 km/h. Location is read only while Car Mode is open and is never stored or sent anywhere.</string>
+    <string name="perm_loc_why">Car Mode shows a GPS speed pill, can raise the highway boost above 70 km/h, and can scale speed-sensitive EQ from 30–110 km/h. Location is read only while Car Mode is open and is never stored or sent anywhere.</string>
     <string name="perm_loc_without">The speed pill and automatic highway boost stay off. Car Mode keeps working.</string>
     <string name="perm_continue">Continue</string>
     <string name="perm_not_now">Not now</string>
@@ -52,7 +52,7 @@
     <string name="dialog_import_apply">Import &amp; Apply</string>
     <string name="dialog_tags_title">Tags &amp; Notes • %1$s</string>
     <string name="dialog_tags_hint">Tags (e.g. #Car #Bass #Gym)</string>
-    <string name="dialog_notes_hint">Notes (e.g. Tuned for trunk sub at 70% vol)</string>
+    <string name="dialog_notes_hint" formatted="false">Notes (e.g. Tuned for trunk sub at 70% vol)</string>
     <string name="dialog_save_preset_title">Save Current Settings As Preset</string>
     <string name="dialog_preset_name_hint">Preset name (e.g. Car Night Sub)</string>
     <string name="dialog_default_preset_name">My Preset</string>
@@ -181,6 +181,26 @@
     <string name="status_import_failed">Import failed: invalid JSON</string>
     <string name="status_import_failed_reason">Import failed: %1$s</string>
     <string name="status_import_done">Imported %1$d preset(s)!</string>
+    <string name="preset_validate_backup">✓ Validate Backup</string>
+    <string name="dialog_validate_ok_title">Backup Valid ✓</string>
+    <string name="dialog_validate_warn_title">Backup Valid (with warnings)</string>
+    <string name="dialog_validate_fail_title">Backup Invalid ✕</string>
+    <string name="dialog_validate_close">OK</string>
+    <string name="dialog_validate_kind_full">Full backup (format v%1$d)</string>
+    <string name="dialog_validate_kind_full_legacy">Full backup (legacy unversioned)</string>
+    <string name="dialog_validate_kind_single">Single preset (format v%1$d)</string>
+    <string name="dialog_validate_kind_single_legacy">Single preset (legacy unversioned)</string>
+    <string name="dialog_validate_counts">• Presets: %1$d\n• Bluetooth rules: %2$d\n• Per-app rules: %3$d\n• App settings: %4$s</string>
+    <string name="dialog_validate_yes">Included</string>
+    <string name="dialog_validate_no">Not included</string>
+    <string name="dialog_validate_warnings_header">Warnings:</string>
+    <string name="dialog_validate_dry_run_note">Dry-run check only — your current presets and settings were not changed.</string>
+    <string name="dialog_validate_fail_body">Reason: %1$s\n\nDry-run check only — nothing was imported or changed.</string>
+    <string name="status_validate_ok">Backup valid: %1$d preset(s), format v%2$d</string>
+    <string name="status_validate_ok_legacy">Backup valid: %1$d preset(s) (legacy format)</string>
+    <string name="status_validate_warn">Backup valid (%1$d preset(s), %2$d warning(s))</string>
+    <string name="status_validate_failed">Backup invalid: %1$s</string>
+    <string name="status_validate_unreadable">Could not read the selected file</string>
     <string name="status_backup_no_app">No app available to export backup</string>
     <string name="status_file_picker_unavailable">File picker unavailable</string>
     <string name="status_auto_trim">Auto-trimmed Preamp -2.0 dB to eliminate clipping!</string>
@@ -188,7 +208,7 @@
     <string name="status_bubble_overlay_fallback">Enable \'Appear on top\' in Android Settings → Apps → Kokerqualizer</string>
     <string name="status_bubble_on">Floating bubble companion ON</string>
     <string name="status_bubble_off">Floating bubble hidden</string>
-    <string name="status_preset_locked">Preset locked — tap 🔒 Locked to unlock</string>
+    <string name="status_preset_locked">Preset is locked — unlock it on the EQ Deck to edit</string>
     <string name="status_track_unavailable">Track unavailable — auto-skipping to next...</string>
     <string name="status_sync_first">Tap ↻ Sync to load tracks first</string>
     <string name="status_sync_done">Synced %1$d tracks!</string>
@@ -228,14 +248,15 @@
     <string name="status_youtube_fallback_full_web">Label blocked embed — switched seamlessly to in-app YouTube view</string>
 
     <!-- Widgets -->
-    <string name="widget_label">Kokerqualizer</string>
     <string name="widget_orb_label">Kokerqualizer Orb (1x1)</string>
+    <string name="widget_description">Toggle Kokerqualizer, switch presets, or open Car Mode from your home screen</string>
+    <string name="widget_mini_description">Compact 1x1 equalizer power toggle orb</string>
     <string name="widget_title">KOKERQUALIZER</string>
     <string name="widget_state_on">● ON</string>
     <string name="widget_power_description">Turn equalizer on or off</string>
     <string name="widget_state_off">○ OFF</string>
-    <string name="widget_prev">◀ PRESET</string>
-    <string name="widget_next">PRESET ▶</string>
+    <string name="widget_prev">◀ Prev</string>
+    <string name="widget_next">Next ▶</string>
     <string name="widget_car">CAR</string>
     <string name="widget_preset_fallback">Flat</string>
     <string name="widget_mini_on">ON</string>

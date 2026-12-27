@@ -1,6 +1,8 @@
 package com.buddyapps.kokerqualizer;
 
 import android.app.Activity;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -31,9 +33,19 @@ class MainMorphPadController {
     private final Host host;
 
     private LinearLayout morphCard;
+    private TextView titleLbl;
     private SoundMorphPadView pad;
     private EqStore.EqPreset baseSnapshot;
     private String lastPresetId;
+
+    private final Handler dragHandler = new Handler(Looper.getMainLooper());
+    private boolean dragApplyScheduled = false;
+    private final Runnable dragApplyTask = new Runnable() {
+        @Override public void run() {
+            dragApplyScheduled = false;
+            engine.applyCurrent();
+        }
+    };
 
     MainMorphPadController(Activity act, EqStore store, EqEngine engine,
                            MainUndoController undoCtrl, Host host) {
@@ -44,6 +56,23 @@ class MainMorphPadController {
         this.host = host;
     }
 
+    private void applyDragThrottled() {
+        if (dragApplyScheduled) return;
+        dragApplyScheduled = true;
+        dragHandler.postDelayed(dragApplyTask, 32L);
+    }
+
+    private void flushDragApply() {
+        dragHandler.removeCallbacks(dragApplyTask);
+        dragApplyScheduled = false;
+        engine.applyCurrent();
+    }
+
+    void cancelPendingDrags() {
+        dragHandler.removeCallbacks(dragApplyTask);
+        dragApplyScheduled = false;
+    }
+
     View build() {
         morphCard = new LinearLayout(act);
         morphCard.setOrientation(LinearLayout.VERTICAL);
@@ -51,16 +80,20 @@ class MainMorphPadController {
                 UiStyle.dp(act, 1), UiStyle.dp(act, 22)));
         morphCard.setPadding(UiStyle.dp(act, 12), UiStyle.dp(act, 10),
                 UiStyle.dp(act, 12), UiStyle.dp(act, 10));
+        morphCard.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {}
+            @Override public void onViewDetachedFromWindow(View v) { cancelPendingDrags(); }
+        });
 
         LinearLayout hdr = new LinearLayout(act);
         hdr.setOrientation(LinearLayout.HORIZONTAL);
         hdr.setGravity(Gravity.CENTER_VERTICAL);
-        TextView lbl = new TextView(act);
-        lbl.setText("✨ 2D X/Y SOUND MORPH PAD  (double-tap to center)");
-        lbl.setTextColor(UiStyle.TEXT_MUTED);
-        lbl.setTextSize(10.5f);
-        lbl.setTypeface(null, android.graphics.Typeface.BOLD);
-        hdr.addView(lbl, new LinearLayout.LayoutParams(
+        titleLbl = new TextView(act);
+        titleLbl.setText("✨ 2D X/Y SOUND MORPH PAD  (double-tap to center)");
+        titleLbl.setTextColor(UiStyle.TEXT_MUTED);
+        titleLbl.setTextSize(10.5f);
+        titleLbl.setTypeface(null, android.graphics.Typeface.BOLD);
+        hdr.addView(titleLbl, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         morphCard.addView(hdr);
 
@@ -68,8 +101,15 @@ class MainMorphPadController {
         pad.setListener(new SoundMorphPadView.Listener() {
             @Override
             public void onMorphChanging(float xNorm, float yNorm) {
+                if (store.getSettings().presetLocked) {
+                    host.showLockedToast();
+                    return;
+                }
                 EqStore.EqPreset p = store.getActivePreset();
                 if (p == null) return;
+                if (engine.getCompareMode() == 2) {
+                    engine.setAbFlatCompare(false);
+                }
                 if (baseSnapshot == null) {
                     baseSnapshot = p.copy(p.id, p.name, p.builtIn);
                 }
@@ -95,12 +135,18 @@ class MainMorphPadController {
                 p.bassBoost = EqStore.clamp(baseSnapshot.bassBoost + (-yNorm) * 25f, 0f, 100f);
                 p.punchMbc = EqStore.clamp(baseSnapshot.punchMbc + xNorm * 22f, 0f, 100f);
 
-                engine.applyCurrent();
+                applyDragThrottled();
                 host.onMorphFrame(p);
             }
 
             @Override
             public void onMorphFinished(float xNorm, float yNorm) {
+                if (store.getSettings().presetLocked) {
+                    cancelPendingDrags();
+                    undoCtrl.clearDrag();
+                    return;
+                }
+                flushDragApply();
                 undoCtrl.commitDrag();
                 host.onMorphCommitted();
             }
@@ -133,8 +179,15 @@ class MainMorphPadController {
         }
         lastPresetId = p.id;
         if (morphCard != null) {
+            morphCard.setBackground(UiStyle.roundRect(UiStyle.SURFACE_CARD, UiStyle.BORDER_SUBTLE,
+                    UiStyle.dp(act, 1), UiStyle.dp(act, 22)));
             morphCard.setVisibility(s.morphPadVisible ? View.VISIBLE : View.GONE);
-            pad.setStyle(p.accentColor, active, s.presetLocked);
+        }
+        if (titleLbl != null) {
+            titleLbl.setTextColor(UiStyle.TEXT_MUTED);
+        }
+        if (pad != null) {
+            pad.setStyle(UiStyle.resolveAccent(s, p), active, s.presetLocked);
         }
     }
 

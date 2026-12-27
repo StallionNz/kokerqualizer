@@ -25,6 +25,7 @@ class MainBottomBarController {
     private View pulseLine;
     private LinearLayout bar;
     private TextView thumbPower, thumbAb, thumbPreset, thumbCar;
+    private int cachedAccent = EqStore.DEFAULT_ACCENT;
 
     MainBottomBarController(Activity activity, EqStore store, EqEngine engine, Host host) {
         this.activity = activity;
@@ -47,7 +48,7 @@ class MainBottomBarController {
     View buildBar() {
         bar = new LinearLayout(activity);
         bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setBackgroundColor(0xFF0A0D14);
+        bar.setBackgroundColor(UiStyle.SURFACE_CARD);
         bar.setPadding(UiStyle.dp(activity, 10), UiStyle.dp(activity, 10),
                 UiStyle.dp(activity, 10), UiStyle.dp(activity, 10));
 
@@ -96,18 +97,21 @@ class MainBottomBarController {
 
     /** Paint one frame of the bass-energy pulse; no-op when the strip is hidden or not built. */
     void pulse(int alpha) {
-        if (pulseLine == null) return;
-        pulseLine.setBackgroundColor(EqStore.withAlpha(EqStore.DEFAULT_ACCENT, alpha));
+        if (pulseLine == null || pulseLine.getVisibility() != View.VISIBLE) return;
+        pulseLine.setBackgroundColor(EqStore.withAlpha(cachedAccent, alpha));
     }
 
     void setPulseVisible(boolean visible, boolean active) {
         if (pulseLine == null) return;
         pulseLine.setVisibility(visible ? View.VISIBLE : View.GONE);
-        if (!active) pulseLine.setBackgroundColor(0xFF1F2937);
+        if (!active) pulseLine.setBackgroundColor(UiStyle.BORDER_SUBTLE);
     }
 
     void syncUi(EqStore.Settings s, EqStore.EqPreset p, int accent) {
+        cachedAccent = accent;
+        if (bar != null) bar.setBackgroundColor(UiStyle.SURFACE_CARD);
         thumbPower.setText(s.eqEnabled ? "● POWER ON" : "○ POWER OFF");
+        thumbPower.setContentDescription(s.eqEnabled ? "Equalizer power on, tap to turn off" : "Equalizer power off, tap to turn on");
         thumbPower.setTextColor(s.eqEnabled ? accent : UiStyle.TEXT_SECONDARY);
         thumbPower.setBackground(UiStyle.roundRect(
                 s.eqEnabled ? EqStore.withAlpha(accent, 42) : UiStyle.SURFACE_ELEV,
@@ -118,11 +122,15 @@ class MainBottomBarController {
         boolean cmpOn = cmpMode != 0;
         if (cmpMode == 1) {
             thumbAb.setText("FLAT");
+            thumbAb.setContentDescription("A/B compare: Flat bypass active. Tap to switch, long-press to pick Slot B");
         } else if (cmpMode == 2) {
             EqStore.EqPreset bSlot = store.findPreset(s.comparePresetId);
+            String bName = bSlot != null ? bSlot.name : "Slot B";
             thumbAb.setText(bSlot != null ? ("B: " + bSlot.name) : "SLOT B");
+            thumbAb.setContentDescription("A/B compare: listening to " + bName + ". Tap to return to Preset A, long-press to change Slot B");
         } else {
             thumbAb.setText(s.comparePresetId != null ? "A/B/C" : "A/B");
+            thumbAb.setContentDescription("A/B compare: Preset A active. Tap to compare flat, long-press to pick Slot B");
         }
         thumbAb.setTextColor(cmpOn ? 0xFFFFB300 : UiStyle.TEXT_PRIMARY);
         thumbAb.setBackground(UiStyle.roundRect(
@@ -131,11 +139,13 @@ class MainBottomBarController {
                 UiStyle.dp(activity, 1.3f), UiStyle.dp(activity, 14)));
 
         thumbPreset.setText(p.name);
+        thumbPreset.setContentDescription("Active preset: " + p.name + ". Tap to open Preset Library");
         thumbPreset.setTextColor(UiStyle.TEXT_PRIMARY);
         thumbPreset.setBackground(UiStyle.roundRect(
                 UiStyle.SURFACE_ELEV, EqStore.withAlpha(accent, 120),
                 UiStyle.dp(activity, 1.2f), UiStyle.dp(activity, 14)));
 
+        thumbCar.setContentDescription("Open Car Mode");
         thumbCar.setTextColor(accent);
         thumbCar.setBackground(UiStyle.roundRect(
                 EqStore.withAlpha(accent, 28), EqStore.withAlpha(accent, 170),
@@ -152,9 +162,9 @@ class MainBottomBarController {
         return tv;
     }
 
-    private void addThumbToBar(TextView tv, float weight, int rightMargin) {
+    private void addThumbToBar(TextView tv, float weight, int endMargin) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UiStyle.dp(activity, 46), weight);
-        lp.rightMargin = rightMargin;
+        lp.setMarginEnd(endMargin);
         bar.addView(tv, lp);
     }
 }

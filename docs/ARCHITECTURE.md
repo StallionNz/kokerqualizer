@@ -8,8 +8,8 @@ where the seams are. Read this before changing anything that touches audio.
 | Package | `com.buddyapps.kokerqualizer` |
 | Language | Java 8, Android Framework only — no AndroidX, no third-party SDKs, no Gradle |
 | Process | Single process, single task |
-| Source size | 52 files, 17,462 lines in `java/` |
-| Status | Living document; last verified against the 2.0.3 working tree (2026-12-04) |
+| Source size | 60 files, 30,683 lines in `java/` |
+| Status | Living document; verified against the 2.0.18 (`versionCode` 72) working tree (2026-12-28) |
 
 Related: [Building](BUILDING.md) · [Testing](TESTING.md) · [Audit](AUDIT-2026-12-04.md) · [Roadmap](ROADMAP.md)
 
@@ -48,44 +48,48 @@ The dependency rule is one-way: **entry points → controllers → state → eng
 
 | File | Lines | Responsibility |
 |---|---|---|
-| `MainActivity.java` | 626 | Launcher activity, deck view wiring and controller composition root, orb/service glue |
-| `CarModeActivity.java` | 855 | Full-screen car dash: preset tiles, Now Playing, GPS speed, night dim |
-| `EqService.java` | 553 | Foreground service; owns DSP lifecycle, state broadcast, BT/app automation |
-| `KokerMediaListenerService.java` | 243 | Notification listener; discovers and controls media sessions |
-| `BluetoothAndBootReceiver.java` | 89 | Exported receiver for protected boot + BT ACL/A2DP broadcasts only |
-| `KokerWidgetProvider.java` | 119 | 4×2 home widget |
-| `KokerMiniWidgetProvider.java` | 84 | 1×1 orb widget |
-| `EqTileService.java` | 46 | Quick Settings tile |
+| `MainActivity.java` | 1,055 | Launcher activity, deck view wiring and controller composition root, orb/service glue |
+| `CarModeActivity.java` | 1,207 | Full-screen car dash: preset tiles, Now Playing, GPS speed, night dim |
+| `FullscreenVizActivity.java` | 608 | Edge-to-edge full-screen visualizer showcase with live transport HUD |
+| `EqService.java` | 790 | Foreground service; owns DSP lifecycle, state broadcast, BT/wired/USB/app automation |
+| `KokerMediaListenerService.java` | 245 | Notification listener; discovers and controls media sessions |
+| `BluetoothAndBootReceiver.java` | 129 | Exported receiver for protected boot + BT ACL/A2DP broadcasts only |
+| `KokerWidgetProvider.java` | 131 | 4×2 home widget |
+| `KokerMiniWidgetProvider.java` | 92 | 1×1 orb widget |
+| `EqTileService.java` | 53 | Quick Settings tile |
 
 ### UI controllers
 
 | File | Lines | Responsibility |
 |---|---|---|
-| `MainYouTubeController.java` | 693 | Player card, sync scheduler, Car/Orb `RemoteBridge` |
-| `MainKnobRackController.java` | 440 | Six rotary knobs, DSP toggles, limiter/bass/reverb selectors |
-| `MainNavigationController.java` | 283 | Drawer and sub-panel overlay |
-| `MainBottomBarController.java` | 161 | Sticky thumb bar (Power, A/B, Presets, Car) and the bass pulse strip |
-| `MainHeaderController.java` | 143 | Drawer button, wordmark, orb pill, DSP status pill, shutdown pill |
-| `MainVisualizerController.java` | 230 | Spectrum card, mode pills, mic hint, telemetry strip, reactive glow |
-| `MainMorphPadController.java` | 146 | 2D morph pad, snapshot-based drag math, preset-change reset |
-| `MainEqDeckController.java` | 345 | EQ deck toolbar (band mode, car sub, view, brush, smooth, tilt/morph/zen/highway/lock, undo/redo, flat), deck listener and per-gesture undo |
-| `MainPresetBarController.java` | 181 | Active-preset banner (colour, name swipe-to-cycle, favourite, Save As) and the chip strip |
-| `MainTiltController.java` | 150 | Bass/Treble quick-tilt card, per-drag undo entry and Preset Lock guard |
-| `MainUndoController.java` | 89 | Undo/redo stacks and the per-gesture drag snapshot |
-| `MainPermissionController.java` | 106 | Just-in-time permission prompts, rationale dialogs, settings deep link |
-| `MainBackupController.java` | 135 | Preset backup export/import and the SAF result plumbing |
-| `DrawerPanels.java` | 250 | Facade and shared helper kit for the panels below |
-| `RoutingAndSettingsPanels.java` | 745 | BT / wired / per-app automation, Audio Health, settings |
-| `PresetPanels.java` | 494 | Preset library, Auto-EQ directory, preset dialogs |
-| `AudioToolsPanels.java` | 867 | Sound test suite, 7-step calibration wizard, mic measurement panel |
-| `YouTubeDrawerPanel.java` | 329 | Playlist manager, track browser, queue, history |
-| `MainDialogsHelper.java` | 155 | Fine tune, A/B slot picker, sleep timer dialogs |
+| `MainYouTubeController.java` | 913 | Player card, sync scheduler, Car/Orb `RemoteBridge` |
+| `MainKnobRackController.java` | 732 | Six rotary knobs, DSP toggles, spatial sliders, limiter/bass/reverb selectors |
+| `ParametricEqController.java` | 477 | 5-band surgical parametric EQ deck card (Freq, Gain, Q) |
+| `DeckQuickBarsController.java` | 251 | One-tap output auto-bind bar and use-case DSP mode bar |
+| `MainNavigationController.java` | 367 | Drawer and sub-panel overlay |
+| `MainBottomBarController.java` | 170 | Sticky thumb bar (Power, A/B, Presets, Car) and the bass pulse strip |
+| `MainHeaderController.java` | 156 | Drawer button, wordmark, orb pill, DSP status pill, shutdown pill |
+| `MainVisualizerController.java` | 436 | Spectrum card, 14 mode pills + Infinite remix, mic hint, telemetry strip, reactive glow |
+| `MainMorphPadController.java` | 199 | 2D morph pad, snapshot-based drag math, preset-change reset |
+| `MainEqDeckController.java` | 437 | EQ deck toolbar (band mode, car sub, view, brush, smooth, tilt/morph/zen/highway/lock, undo/redo, flat), deck listener and per-gesture undo |
+| `MainPresetBarController.java` | 211 | Active-preset banner (colour, name swipe-to-cycle, favourite, Save As) and the chip strip |
+| `MainTiltController.java` | 230 | Bass/Treble quick-tilt card, per-drag undo entry and Preset Lock guard |
+| `MainUndoController.java` | 99 | Undo/redo stacks and the per-gesture drag snapshot |
+| `MainPermissionController.java` | 177 | Just-in-time permission prompts, rationale dialogs, settings deep link |
+| `MainBackupController.java` | 331 | Preset backup export/import/validate/diff-preview and SAF result plumbing |
+| `DrawerPanels.java` | 379 | Facade and shared helper kit for the panels below |
+| `RoutingAndSettingsPanels.java` | 1,456 | BT / wired / USB-C / per-app automation, Audio Health, themes & settings |
+| `PresetPanels.java` | 758 | Preset library, smart sort/tags, blender, Auto-EQ directory, preset dialogs |
+| `AudioToolsPanels.java` | 991 | Sound test suite, 7-step calibration wizard, mic measurement panel |
+| `YouTubeDrawerPanel.java` | 332 | Playlist manager, track browser, queue, history |
+| `LocalMusicPanel.java` | 599 | SAF offline local music folder browser, search, transport & queue UI |
+| `MainDialogsHelper.java` | 203 | Fine tune, A/B slot picker, sleep timer dialogs |
 
 ### Custom views
 
-`EqDeckView` (701) draws the sliders/spline deck, `VisualizerView` (396) the spectrum/wave/VU,
-`RotaryKnobView` (345) the knobs, `SoundMorphPadView` (209) the X/Y pad, `BubbleOrbView` (372) the
-orb, and `UiStyle` (155) holds shared paints/colours. The rendering rule is **no allocation inside
+`EqDeckView` (812) draws the sliders/spline deck, `VisualizerView` (1,401) the 14 spectrum/wave/VU/Infinite styles,
+`RotaryKnobView` (365) the knobs, `SoundMorphPadView` (347) the X/Y pad, `BubbleOrbView` (521) the
+orb, and `UiStyle` (194) holds shared paints/colours/insets. The rendering rule is **no allocation inside
 `onDraw`** — cache `Paint`, `Path`, `Shader` and rebuild only on size or colour change.
 
 `EqDeckView` is also an accessibility host: `BandNodeProvider` exposes every band as a virtual
@@ -95,8 +99,8 @@ undo, dirty-preset handling and the DSP path do not fork.
 
 ### Floating orb
 
-`BubbleOverlayManager` (450) owns the `WindowManager` overlay: drag, edge snap, dismiss, landscape
-tuck, idle fade. `BubblePopupController` (501) builds the mini-mixer card the orb expands into. The
+`BubbleOverlayManager` (715) owns the `WindowManager` overlay: drag, flick gestures, edge snap, dismiss, landscape
+tuck, idle fade. `BubblePopupController` (721) builds the mini-mixer card the orb expands into. The
 overlay is an independent window, so it must be removed explicitly on shutdown — nothing else will
 do it.
 
@@ -104,9 +108,11 @@ do it.
 
 | File | Lines | Responsibility |
 |---|---|---|
-| `YouTubePlayerView.java` | 706 | `WebView` player, HTTPS host allowlist, `KokerYT` JS bridge, embed fallback |
-| `YouTubePlaylistSync.java` | 359 | Fetches playlist pages over HTTPS and parses track lists |
-| `YouTubeStore.java` | 363 | Playlists, playback state, history, play-next queue (capped at 50) |
+| `YouTubePlayerView.java` | 1,779 | `WebView` player, HTTPS host allowlist, top-frame `KokerYT` JS bridge, renderer recovery, embed fallback |
+| `YouTubePlaylistSync.java` | 488 | Fetches playlist pages + continuations over HTTPS and merges track lists |
+| `YouTubeStore.java` | 598 | Playlists, playback state, history, play-next queue (capped at 50) |
+| `YouTubeUrls.java` | 74 | Host allowlists and watch/playlist URL builders |
+| `LocalMusicPlayer.java` | 892 | SAF local folder scanner and `MediaPlayer` engine wired to `EqEngine` sessions |
 
 Playback is a `WebView`, not `MediaPlayer`, which is why the player is a view and not a service:
 "background playback" here means "the activity is still alive". Do not add a media playback service
@@ -117,18 +123,21 @@ on top of it without redesigning this.
 
 | File | Lines | Responsibility |
 |---|---|---|
-| `EqStore.java` | 1,427 | Model (`EqPreset`, `Settings`), JSON persistence, import/export, pure DSP + helpers |
-| `EqEngine.java` | 803 | Effect chain, band mapping, effect apply, `Visualizer` capture |
-| `KokerWork.java` | 60 | One process-wide background dispatcher, stopped with `EqService` |
-| `KokerLog.java` | 118 | Failure funnel: 40-entry ring buffer of swallowed errors for the Health Check |
-| `KokerStatus.java` | 184 | One in-app status banner per activity; Toast only when no activity exists |
-| `MeasurementAnalyzer.java` | 441 | Pure measurement DSP: Hann window, radix-2 FFT, band response, safe correction, limits |
-| `MicMeasurementSession.java` | 273 | Plays pink noise and records the microphone for the measurement assistant |
-| `MeasurementHistory.java` | 128 | Last five applied measurements and their before-preset, for Load and A/B |
-| `AutoEqCatalog.java` | 210 | Built-in device profiles, `KOKER1:` share-code codec |
-| `SleepTimerManager.java` | 223 | 15/30/60 min and end-of-track, 5 s fade, persisted deadline |
-| `SoundTestEngine.java` | 162 | Tone and noise generation for tests and calibration |
-| `CarExtrasHelper.java` | 143 | TTS announcements and GPS speed → highway boost |
+| `EqStore.java` | 2,911 | Model (`EqPreset`, `Settings`), JSON persistence, import/export/diff, pure DSP + helpers |
+| `EqEngine.java` | 1,455 | Effect chain (`PreEq` + 11-band `PostEq` PEQ + `Mbc` + `Limiter`), fallbacks, `Visualizer` capture |
+| `AudioSessionGate.java` | 52 | Decision gate rejecting forged external audio-effect open/close broadcasts |
+| `KokerWork.java` | 61 | One process-wide background dispatcher, stopped with `EqService` |
+| `KokerLog.java` | 128 | Failure funnel: 40-entry ring buffer of swallowed errors for the Health Check |
+| `KokerStatus.java` | 196 | One in-app status banner per activity; Toast only when no activity exists |
+| `MeasurementAnalyzer.java` | 491 | Pure measurement DSP: Hann window, radix-2 FFT, integrated 1/3-oct band power, safe correction |
+| `MicMeasurementSession.java` | 421 | Plays pink noise and records the microphone for the measurement assistant |
+| `MeasurementHistory.java` | 180 | Last five applied measurements and their before-preset, for Load and A/B |
+| `AutoEqCatalog.java` | 222 | Built-in device profiles, `KOKER1:`/`KOKER2:` share-code codec |
+| `SleepTimerManager.java` | 363 | 15/30/60 min and end-of-track, 5 s fade, persisted deadline & Doze alarm |
+| `SoundTestEngine.java` | 378 | Tone and noise generation for tests and calibration |
+| `CarExtrasHelper.java` | 322 | TTS announcements and GPS speed → highway boost + speed-sensitive EQ |
+| `WaveGestureController.java` | 212 | Proximity hand-wave 1×/2× track skip sensor controller |
+| `ShakeGestureController.java` | 127 | Accelerometer shake-to-skip gesture classifier |
 | `WidgetActionAuth.java` | 43 | Private persistent token authenticating widget broadcasts |
 
 `EqStore` also exports the pure functions the test harness exercises: `clamp`, `firstCodePoint`,
@@ -269,7 +278,7 @@ Do not "fix" these without understanding the cost:
 3. **Everything is one process.** Widgets, tile, orb, car mode and the service share memory, so
    mutable statics are visible everywhere — which is also why [audit P2-3](AUDIT-2026-12-04.md#p2-3)
    matters.
-4. **Copy lives in resources.** `res/values/strings.xml` (218 entries) covers the app shell, the
+4. **Copy lives in resources.** `res/values/strings.xml` (241 entries) covers the app shell, the
    widgets, the notification channel, every dialog, Car Mode, the measurement panel, the drawer
    search hints, the panel body copy (empty states, permission prompts, calibration guide) and every
    status message ([audit P3-4](AUDIT-2026-12-04.md#p3-4)). Only numeric pill labels, switch and

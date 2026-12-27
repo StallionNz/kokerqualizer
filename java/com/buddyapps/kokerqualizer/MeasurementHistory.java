@@ -8,6 +8,7 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Small on-device history of applied measurements, kept so a measured preset can be loaded again
@@ -75,10 +76,11 @@ final class MeasurementHistory {
         static Entry fromJson(JSONObject o) {
             if (o == null) return null;
             String presetId = o.optString("presetId", null);
-            if (presetId == null) return null;
+            if (presetId == null || presetId.isEmpty()) return null;
             String id = o.optString("id", null);
-            if (id == null) id = presetId + "@" + o.optLong("atMs", 0L);
+            if (id == null || id.isEmpty()) id = presetId + "@" + o.optLong("atMs", 0L);
             String before = o.optString("beforePresetId", null);
+            if (before != null && before.isEmpty()) before = null;
             return new Entry(id, o.optLong("atMs", 0L), presetId,
                     o.optString("presetName", ""), before,
                     o.optBoolean("cutOnly", true),
@@ -105,8 +107,11 @@ final class MeasurementHistory {
 
     static Entry record(Context ctx, String presetId, String presetName, String beforePresetId,
                         boolean cutOnly, float peakCutDb, float peakBoostDb) {
-        Entry entry = new Entry("m" + System.currentTimeMillis(), System.currentTimeMillis(),
-                presetId, presetName, beforePresetId, cutOnly, peakCutDb, peakBoostDb);
+        if (presetId == null || presetId.isEmpty()) return null;
+        long now = System.currentTimeMillis();
+        String suffix = UUID.randomUUID().toString().substring(0, 4);
+        Entry entry = new Entry("m" + now + "_" + suffix, now,
+                presetId, presetName != null ? presetName : "", beforePresetId, cutOnly, peakCutDb, peakBoostDb);
         List<Entry> all = load(ctx);
         all.add(0, entry);
         while (all.size() > MAX_ENTRIES) all.remove(all.size() - 1);
@@ -139,9 +144,10 @@ final class MeasurementHistory {
                 beforeId = null;
                 changed = true;
             }
-            if (!live.name.equals(e.presetName) || !sameId(beforeId, e.beforePresetId)) {
+            String liveName = live.name != null ? live.name : "";
+            if (!sameId(liveName, e.presetName) || !sameId(beforeId, e.beforePresetId)) {
                 changed = true;
-                out.add(e.withLive(live.name, beforeId));
+                out.add(e.withLive(liveName, beforeId));
             } else {
                 out.add(e);
             }

@@ -3,13 +3,15 @@ package com.buddyapps.kokerqualizer;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
-import android.os.Bundle;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.os.Build;
+import android.os.Bundle;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.animation.DecelerateInterpolator;
 
@@ -101,7 +103,11 @@ public class RotaryKnobView extends View {
     /** TalkBack copy for the knob: control name, live value and lock state. */
     private void updateA11y() {
         String shown = formatter != null ? formatter.format(value) : String.format(Locale.US, "%+.1f dB", value);
-        setContentDescription(title + ", " + shown + (locked ? ", locked" : ""));
+        String state = shown + (locked ? ", locked" : "");
+        setContentDescription(title + ", " + state);
+        if (Build.VERSION.SDK_INT >= 30) {
+            setStateDescription(state);
+        }
     }
 
     public void configure(String title, float min, float max, float defVal,
@@ -165,10 +171,12 @@ public class RotaryKnobView extends View {
         float botLabelH = UiStyle.dpf(getContext(), 18f);
         float dialAreaH = h - topLabelH - botLabelH;
         float r = Math.min(w * 0.36f, dialAreaH * 0.42f);
+        if (r <= 1f) return;
         float cx = w * 0.5f;
         float cy = topLabelH + dialAreaH * 0.52f;
 
-        // Title on top
+        // Title on top (read live theme color so OLED theme changes apply immediately)
+        titlePaint.setColor(UiStyle.TEXT_SECONDARY);
         canvas.drawText(title, cx, UiStyle.dpf(getContext(), 13f), titlePaint);
 
         // Outer tick ring (21 retro hi-fi detents across 270 deg)
@@ -237,6 +245,16 @@ public class RotaryKnobView extends View {
         canvas.drawText(txt, cx, h - UiStyle.dpf(getContext(), 4f), valuePaint);
     }
 
+    @SuppressWarnings("deprecation")
+    private static AccessibilityNodeInfo.RangeInfo makeFloatRange(float min, float max, float current) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            return new AccessibilityNodeInfo.RangeInfo(
+                    AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_FLOAT, min, max, current);
+        }
+        return AccessibilityNodeInfo.RangeInfo.obtain(
+                AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_FLOAT, min, max, current);
+    }
+
     /**
      * Exposes the knob as an adjustable control so TalkBack can change it (audit P3-1), not just
      * read it: class SeekBar plus a float range, which is what accessibility services look for.
@@ -245,11 +263,10 @@ public class RotaryKnobView extends View {
     public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
         super.onInitializeAccessibilityNodeInfo(info);
         info.setClassName("android.widget.SeekBar");
-        info.setRangeInfo(AccessibilityNodeInfo.RangeInfo.obtain(
-                AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_FLOAT, minVal, maxVal, value));
+        info.setRangeInfo(makeFloatRange(minVal, maxVal, value));
         if (!locked) {
-            info.addAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
-            info.addAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
         }
     }
 
@@ -269,9 +286,7 @@ public class RotaryKnobView extends View {
                 listener.onValueFinished(next);
             }
             updateA11y();
-            announceForAccessibility(getContentDescription() != null
-                    ? getContentDescription().toString()
-                    : title);
+            sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SCROLLED);
             return true;
         }
         return super.performAccessibilityAction(action, args);
@@ -294,8 +309,12 @@ public class RotaryKnobView extends View {
             if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
             long now = System.currentTimeMillis();
             if (now - lastTapMs < 320) {
-                value = defaultVal;
                 lastTapMs = 0;
+                if (Math.abs(value - defaultVal) < 0.001f) {
+                    return true;
+                }
+                value = defaultVal;
+                updateA11y();
                 UiStyle.hapticTick(this, getContext());
                 if (listener != null) {
                     listener.onValueChanging(value);
@@ -323,6 +342,7 @@ public class RotaryKnobView extends View {
             if (Math.abs(next - value) > 0.01f) {
                 knobMutatedInDrag = true;
                 value = next;
+                updateA11y();
                 int bucket = Math.round(((value - minVal) / range) * 18f);
                 if (bucket != lastTickBucket) {
                     lastTickBucket = bucket;

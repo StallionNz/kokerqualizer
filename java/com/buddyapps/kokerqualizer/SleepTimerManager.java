@@ -1,10 +1,16 @@
 package com.buddyapps.kokerqualizer;
 
+import android.app.AlarmManager;
+import android.app.PendingIntent;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.media.MediaPlayer;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 
+import java.lang.reflect.Field;
 import java.util.Locale;
 
 /**
@@ -30,6 +36,7 @@ public class SleepTimerManager {
     private static SleepTimerManager instance;
     private final Context appCtx;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Object timerLock = new Object();
 
     // Read from the WebView bridge thread as well as the main thread.
     private volatile long endTimeMs = 0L;
@@ -37,18 +44,26 @@ public class SleepTimerManager {
     private volatile Listener listener;
     private volatile String statusLabel = "⏰ Sleep";
     private volatile float appliedFadeDb = 0f;
+    private boolean localFadeWarned = false;
 
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
-            if (endTimeMs <= 0L) return;
-            long remMs = endTimeMs - System.currentTimeMillis();
-            if (remMs <= 0L) {
-                endTimeMs = 0L;
-                stopAfterCurrentTrack = false;
-                appliedFadeDb = 0f;
-                EqEngine.get(appCtx).setSleepFadeDb(0f);
-                persist();
+            long remMs;
+            boolean expired = false;
+            synchronized (timerLock) {
+                if (endTimeMs <= 0L) return;
+                remMs = endTimeMs - System.currentTimeMillis();
+                if (remMs <= 0L) {
+                    endTimeMs = 0L;
+                    stopAfterCurrentTrack = false;
+                    appliedFadeDb = 0f;
+                    expired = true;
+                }
+            }
+            if (expired) {
+                cancelExpireAlarm();
+                persistClearSync();
                 updateStatusLabel();
                 notifyListener();
                 EqService.shutdownAppAndMusic(appCtx);
@@ -60,8 +75,14 @@ public class SleepTimerManager {
                 float targetDb = -(1f - (remMs / 5000f)) * 32f;
                 if (Math.abs(targetDb - appliedFadeDb) >= FADE_STEP_DB) {
                     appliedFadeDb = targetDb;
-                    EqEngine.get(appCtx).setSleepFadeDb(targetDb);
-                    EqEngine.get(appCtx).applyCurrent();
+                    EqEngine engine = EqEngine.get(appCtx);
+                    engine.setSleepFadeDb(targetDb);
+                    engine.applyCurrent();
+                    if (!engine.isDynamicsProcessingActive()) {
+                        setLocalPlayerLinearGain((float) Math.pow(10.0, targetDb / 20.0));
+                    } else {
+                        setLocalPlayerLinearGain(1f);
+                    }
                 }
                 updateStatusLabel();
                 notifyListener();
@@ -98,9 +119,13 @@ public class SleepTimerManager {
     public void startMinutes(int minutes) {
         cancel();
         if (minutes <= 0) return;
-        endTimeMs = System.currentTimeMillis() + minutes * 60_000L;
-        appliedFadeDb = 0f;
-        persist();
+        synchronized (timerLock) {
+            endTimeMs = System.currentTimeMillis() + minutes * 60_000L;
+            stopAfterCurrentTrack = false;
+            appliedFadeDb = 0f;
+        }
+        persistArmed();
+        scheduleExpireAlarm();
         updateStatusLabel();
         handler.post(tick);
         notifyListener();
@@ -108,8 +133,11 @@ public class SleepTimerManager {
 
     public void setStopAfterCurrentTrack() {
         cancel();
-        stopAfterCurrentTrack = true;
-        persist();
+        synchronized (timerLock) {
+            stopAfterCurrentTrack = true;
+            endTimeMs = 0L;
+        }
+        persistArmed();
         updateStatusLabel();
         notifyListener();
     }
@@ -120,12 +148,16 @@ public class SleepTimerManager {
     }
 
     public void cancelSilent() {
-        handler.removeCallbacks(tick);
-        endTimeMs = 0L;
-        stopAfterCurrentTrack = false;
-        appliedFadeDb = 0f;
+        synchronized (timerLock) {
+            handler.removeCallbacks(tick);
+            endTimeMs = 0L;
+            stopAfterCurrentTrack = false;
+            appliedFadeDb = 0f;
+        }
+        cancelExpireAlarm();
         EqEngine.get(appCtx).setSleepFadeDb(0f);
-        persist();
+        setLocalPlayerLinearGain(1f);
+        persistClearSync();
         updateStatusLabel();
         notifyListener();
     }
@@ -156,6 +188,7 @@ public class SleepTimerManager {
             updateStatusLabel();
             handler.removeCallbacks(tick);
             handler.post(tick);
+            scheduleExpireAlarm();
             notifyListener();
         } else if (trackEnd) {
             stopAfterCurrentTrack = true;
@@ -170,17 +203,50 @@ public class SleepTimerManager {
      * main thread because it touches services, notifications and Activity UI.
      */
     public boolean onTrackFinished() {
-        if (!stopAfterCurrentTrack) return false;
-        stopAfterCurrentTrack = false;
-        endTimeMs = 0L;
-        handler.removeCallbacks(tick);
-        appliedFadeDb = 0f;
-        EqEngine.get(appCtx).setSleepFadeDb(0f);
-        persist();
+        synchronized (timerLock) {
+            if (!stopAfterCurrentTrack) return false;
+            stopAfterCurrentTrack = false;
+            endTimeMs = 0L;
+            handler.removeCallbacks(tick);
+            appliedFadeDb = 0f;
+        }
+        cancelExpireAlarm();
+        persistClearSync();
         updateStatusLabel();
         notifyListener();
         handler.post(() -> EqService.shutdownAppAndMusic(appCtx));
         return true;
+    }
+
+    /**
+     * Backup for the in-process tick. Doze can stall the handler; this inexact elapsed
+     * alarm still arrives. A second fire after the tick already shut down is a no-op.
+     */
+    public void onAlarmFired() {
+        boolean fire;
+        synchronized (timerLock) {
+            long deadline = endTimeMs;
+            if (deadline <= 0L) {
+                try {
+                    deadline = prefs().getLong(KEY_DEADLINE, 0L);
+                } catch (Throwable ignored) {
+                    deadline = 0L;
+                }
+            }
+            fire = deadline > 0L && deadline <= System.currentTimeMillis();
+            if (fire) {
+                endTimeMs = 0L;
+                stopAfterCurrentTrack = false;
+                appliedFadeDb = 0f;
+                handler.removeCallbacks(tick);
+            }
+        }
+        if (!fire) return;
+        cancelExpireAlarm();
+        persistClearSync();
+        updateStatusLabel();
+        notifyListener();
+        EqService.shutdownAppAndMusic(appCtx);
     }
 
     public String getStatusLabel() {
@@ -191,14 +257,85 @@ public class SleepTimerManager {
         return appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    private void persist() {
+    private void persistArmed() {
+        long deadline;
+        boolean track;
+        synchronized (timerLock) {
+            deadline = endTimeMs;
+            track = stopAfterCurrentTrack;
+        }
         try {
             prefs().edit()
-                    .putLong(KEY_DEADLINE, endTimeMs)
-                    .putBoolean(KEY_TRACK_END, stopAfterCurrentTrack)
+                    .putLong(KEY_DEADLINE, deadline)
+                    .putBoolean(KEY_TRACK_END, track)
                     .apply();
         } catch (Throwable t) {
             KokerLog.w("SleepTimer", "timer state could not be persisted", t);
+        }
+    }
+
+    /** Synchronous clear so process death cannot re-arm an expired timer. */
+    private void persistClearSync() {
+        try {
+            prefs().edit()
+                    .putLong(KEY_DEADLINE, 0L)
+                    .putBoolean(KEY_TRACK_END, false)
+                    .commit();
+        } catch (Throwable t) {
+            KokerLog.w("SleepTimer", "timer state could not be persisted", t);
+        }
+    }
+
+    private void scheduleExpireAlarm() {
+        long deadline = endTimeMs;
+        if (deadline <= 0L) return;
+        try {
+            AlarmManager am = (AlarmManager) appCtx.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+            long delay = Math.max(0L, deadline - System.currentTimeMillis());
+            am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME,
+                    SystemClock.elapsedRealtime() + delay, expireIntent());
+        } catch (Throwable t) {
+            KokerLog.w("SleepTimer", "sleep alarm could not be scheduled", t);
+        }
+    }
+
+    private void cancelExpireAlarm() {
+        try {
+            AlarmManager am = (AlarmManager) appCtx.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+            am.cancel(expireIntent());
+        } catch (Throwable t) {
+            KokerLog.w("SleepTimer", "sleep alarm could not be cancelled", t);
+        }
+    }
+
+    private PendingIntent expireIntent() {
+        Intent intent = new Intent(appCtx, EqService.class);
+        intent.setAction(EqService.ACTION_SLEEP_EXPIRE);
+        intent.setPackage(appCtx.getPackageName());
+        return PendingIntent.getService(appCtx, 77, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /**
+     * LocalMusicPlayer has no public volume setter. When DynamicsProcessing is down, scale the
+     * private player so the last five seconds still fade.
+     */
+    private void setLocalPlayerLinearGain(float lin) {
+        try {
+            LocalMusicPlayer player = LocalMusicPlayer.get(appCtx);
+            Field field = LocalMusicPlayer.class.getDeclaredField("player");
+            field.setAccessible(true);
+            Object value = field.get(player);
+            if (!(value instanceof MediaPlayer)) return;
+            float gain = lin < 0f ? 0f : (lin > 1f ? 1f : lin);
+            ((MediaPlayer) value).setVolume(gain, gain);
+        } catch (Throwable t) {
+            if (!localFadeWarned) {
+                localFadeWarned = true;
+                KokerLog.w("SleepTimer", "local player fade unavailable", t);
+            }
         }
     }
 

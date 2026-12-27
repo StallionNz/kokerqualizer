@@ -1,15 +1,21 @@
 package com.buddyapps.kokerqualizer;
 
+import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.MediaStore;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.LinearLayout;
@@ -20,7 +26,10 @@ import android.widget.TextView;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 /**
  * Facade & shared UI helper kit for all slide-out drawer sub-panels.
@@ -29,11 +38,56 @@ import java.util.List;
  * {@link YouTubeDrawerPanel}.
  */
 public class DrawerPanels {
+    private static final String TAG = "DrawerPanels";
+    private static AlertDialog activeDialog;
+    private static final Set<View> hookedDecorViews = Collections.newSetFromMap(new WeakHashMap<>());
+
+    public static void dismissActiveDialogs() {
+        AlertDialog dlg = activeDialog;
+        activeDialog = null;
+        if (dlg != null) {
+            try {
+                if (dlg.isShowing()) dlg.dismiss();
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    static AlertDialog showTrackedDialog(Context ctx, AlertDialog.Builder builder) {
+        if (ctx instanceof Activity) {
+            Activity act = (Activity) ctx;
+            if (act.isFinishing() || act.isDestroyed()) return null;
+            Window w = act.getWindow();
+            View decor = w != null ? w.getDecorView() : null;
+            if (decor != null && hookedDecorViews.add(decor)) {
+                decor.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                    @Override public void onViewAttachedToWindow(View v) {}
+                    @Override public void onViewDetachedFromWindow(View v) {
+                        dismissActiveDialogs();
+                    }
+                });
+            }
+        }
+        dismissActiveDialogs();
+        AlertDialog dlg = builder.create();
+        dlg.setOnDismissListener(d -> {
+            if (activeDialog == dlg) activeDialog = null;
+        });
+        activeDialog = dlg;
+        try {
+            dlg.show();
+            return dlg;
+        } catch (Throwable t) {
+            if (activeDialog == dlg) activeDialog = null;
+            KokerLog.w(TAG, "could not show drawer dialog", t);
+            return null;
+        }
+    }
     public interface Host {
         void onStateMutated();
         void closePanel();
         void requestExportJson();
         void requestImportJson();
+        void requestValidateJson();
         void requestBtPermission();
         void requestAudioPermission();
         void requestNotifPermission();
@@ -47,11 +101,15 @@ public class DrawerPanels {
 
         boolean isMicMeasurementRunning();
 
+        /** Read-only mic capture / audio-focus state for the Health Check. */
+        String getMeasurementDiagnostic();
+
         void onYtPlayTrack(int index);
         void onYtPlayDirectTrack(YouTubeStore.Track track);
         void onYtSyncNow();
         void onYtPlaylistChanged();
         void onYtFullWebChanged(boolean fullWeb);
+        void requestPickLocalMusicFolder();
     }
 
     interface PresetPickCb { void onPick(String id); }
@@ -112,48 +170,107 @@ public class DrawerPanels {
         YouTubeDrawerPanel.showAddYouTubePlaylistDialog(ctx, host);
     }
 
+    public static View buildLocalMusicPanel(Context ctx, Host host, String[] filterRef) {
+        return LocalMusicPanel.buildLocalMusicPanel(ctx, host, filterRef);
+    }
+
     // -------------------------------------------------------------------------
     // Shared Panel Helpers & Backup/Restore Actions
     // -------------------------------------------------------------------------
     public static void saveBackupToDownloads(Context ctx, EqStore store) {
-        try {
-            // Privacy-safe local backup (presets, app rules & settings; excludes raw Bluetooth MAC addresses)
-            String json = store.exportAllJson(false);
-            String fileName = "kokerqualizer_backup.json";
-            if (Build.VERSION.SDK_INT >= 29) {
+        saveBackupToDownloads(ctx, store, ctx instanceof Host ? (Host) ctx : null);
+    }
+
+    public static void saveBackupToDownloads(Context ctx, EqStore store, Host host) {
+        if (ctx == null || store == null) return;
+        if (Build.VERSION.SDK_INT < 29) {
+            Host h = host != null ? host : (ctx instanceof Host ? (Host) ctx : null);
+            if (h != null) {
+                h.requestExportJson();
+            } else {
+                KokerStatus.show(ctx, R.string.status_export_need_json);
+            }
+            return;
+        }
+        final Context appCtx = ctx.getApplicationContext();
+        final Handler main = new Handler(Looper.getMainLooper());
+        KokerWork.submit(() -> {
+            ContentResolver cr = appCtx.getContentResolver();
+            Uri uri = null;
+            try {
+                // Privacy-safe local backup (presets, app rules & settings; excludes raw Bluetooth MAC addresses)
+                String json = store.exportAllJson(false);
+                byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+                String requestedName = "kokerqualizer_backup.json";
+
                 ContentValues cv = new ContentValues();
-                cv.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
+                cv.put(MediaStore.Downloads.DISPLAY_NAME, requestedName);
                 cv.put(MediaStore.Downloads.MIME_TYPE, "application/json");
                 cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Kokerqualizer");
-                Uri uri = ctx.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                cv.put(MediaStore.Downloads.IS_PENDING, 1);
+
+                uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                if (uri == null) {
+                    throw new IllegalStateException("MediaStore returned null URI");
+                }
+                try (OutputStream os = cr.openOutputStream(uri)) {
+                    if (os == null) {
+                        throw new IllegalStateException("Could not open backup output stream");
+                    }
+                    os.write(bytes);
+                    os.flush();
+                }
+
+                ContentValues done = new ContentValues();
+                done.put(MediaStore.Downloads.IS_PENDING, 0);
+                cr.update(uri, done, null, null);
+
+                String finalName = queryDisplayName(cr, uri, requestedName);
+                main.post(() -> KokerStatus.showLong(appCtx,
+                        appCtx.getString(R.string.status_export_saved_to, finalName)));
+            } catch (Throwable t) {
                 if (uri != null) {
-                    try (OutputStream os = ctx.getContentResolver().openOutputStream(uri)) {
-                        if (os != null) {
-                            os.write(json.getBytes(StandardCharsets.UTF_8));
-                            KokerStatus.showLong(ctx, ctx.getString(R.string.status_export_saved_to, fileName));
-                            return;
-                        }
+                    try {
+                        cr.delete(uri, null, null);
+                    } catch (Throwable delErr) {
+                        KokerLog.w(TAG, "failed to clean up orphaned backup URI", delErr);
                     }
                 }
+                KokerLog.w(TAG, "saveBackupToDownloads failed", t);
+                final String reason = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
+                main.post(() -> KokerStatus.show(appCtx,
+                        appCtx.getString(R.string.status_backup_failed, reason)));
             }
-            KokerStatus.show(ctx, R.string.status_export_need_json);
+        });
+    }
+
+    private static String queryDisplayName(ContentResolver cr, Uri uri, String fallback) {
+        try (Cursor c = cr.query(uri, new String[]{MediaStore.Downloads.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                String name = c.getString(0);
+                if (name != null && !name.trim().isEmpty()) return name;
+            }
         } catch (Throwable t) {
-            KokerStatus.show(ctx, ctx.getString(R.string.status_backup_failed, t.getMessage()));
+            KokerLog.w(TAG, "could not query backup display name", t);
         }
+        return fallback;
     }
 
     public static void showRestoreFactoryDialog(Context ctx, EqStore store, Host host) {
-        new AlertDialog.Builder(ctx)
+        showTrackedDialog(ctx, new AlertDialog.Builder(ctx)
                 .setTitle(R.string.dialog_restore_factory_title)
                 .setMessage(R.string.dialog_restore_factory_message)
                 .setPositiveButton(R.string.dialog_restore_factory_confirm, (d, w) -> {
+                    if (store.getSettings().presetLocked) {
+                        KokerStatus.show(ctx, R.string.status_preset_locked);
+                        return;
+                    }
                     int n = store.restoreFactoryPresets();
                     EqService.startOrRefresh(ctx);
                     KokerStatus.show(ctx, ctx.getString(R.string.status_factory_restored, n));
                     host.onStateMutated();
                 })
-                .setNegativeButton(R.string.dialog_cancel, null)
-                .show();
+                .setNegativeButton(R.string.dialog_cancel, null));
     }
 
     static void addSmallAction(Context ctx, LinearLayout row, String label,
@@ -167,7 +284,7 @@ public class DrawerPanels {
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.rightMargin = rightMargin;
+        lp.setMarginEnd(rightMargin);
         row.addView(tv, lp);
     }
 
@@ -202,9 +319,21 @@ public class DrawerPanels {
         };
         sp.setAdapter(ad);
         sp.setSelection(sel, false);
+        final int initialPos = sel;
+        final String[] lastId = new String[]{currentId};
+        final boolean[] initialized = new boolean[]{false};
         sp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
-                if (pos >= 0 && pos < presets.size()) cb.onPick(presets.get(pos).id);
+                if (!initialized[0]) {
+                    initialized[0] = true;
+                    if (pos == initialPos) return;
+                }
+                if (pos >= 0 && pos < presets.size()) {
+                    String pickedId = presets.get(pos).id;
+                    if (pickedId == null || pickedId.equals(lastId[0])) return;
+                    lastId[0] = pickedId;
+                    cb.onPick(pickedId);
+                }
             }
             @Override public void onNothingSelected(AdapterView<?> parent) {}
         });
