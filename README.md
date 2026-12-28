@@ -1,6 +1,22 @@
 # Kokerqualizer
 
-A standalone, zero-bloat Android graphic equalizer, mastering DSP deck, floating 3D orb companion, Car Mode dash, and live-synced YouTube playlist player (`com.buddyapps.kokerqualizer`). Built in pure Java against the Android Framework (API 28 minimum, API 36 target / Android 9–16) with zero third-party SDKs, zero ads, and zero trackers.
+A standalone Android equalizer and DSP deck with a floating 3D orb, Car Mode and in-app YouTube playlists (`com.buddyapps.kokerqualizer`).
+
+No ads. No trackers. No third-party SDKs. Pure Java against the Android Framework, Android 9–16 (API 28 minimum, API 36 target).
+
+**Latest release:** v2.0.18 — download `kokerqualizer-2.0.18.apk` from [GitHub Releases](https://github.com/StallionNz/kokerqualizer/releases) and verify it against `SHA256SUMS.txt`.
+
+> **Upgrading from v2.0.3?** The signing key changed. If Android reports an update-incompatible error, export your presets in-app first, uninstall the old build, then install v2.0.18.
+
+<!-- Screenshot row to capture on device: deck / parametric EQ / Car Mode / orb. No fake mockups. -->
+
+## Why Kokerqualizer
+
+- **Real DSP, not a toy:** 5/10/15-band EQ, 5-band parametric EQ, 3-band multiband compressor, limiter, bass boost, crossfeed, reverb and per-output auto-profiles.
+- **Built for the car:** adaptive Car Mode dash, speed-sensitive EQ, Bluetooth auto-start, hand-wave and shake track skip.
+- **Private by design:** no telemetry, no advertising IDs. Mic, location and notification access are optional and explained in [docs/PRIVACY.md](docs/PRIVACY.md).
+- **Accessible:** TalkBack support and WCAG AA contrast across all 6 OLED themes.
+- **Yours to keep:** preset backup/restore, share codes, offline local music player, zero storage permissions for local files.
 
 ## Project status
 
