@@ -4,7 +4,7 @@ Kokerqualizer is a local audio tool. It has no backend, no account, no analytics
 identifier. This page states exactly what is touched, so the claim is checkable against the source
 rather than taken on trust.
 
-Related: [Security policy](../SECURITY.md) · [Architecture](ARCHITECTURE.md) · [Audit](AUDIT-2026-12-04.md) · [README permissions](../README.md#permissions-explained)
+Related: [Security policy](../SECURITY.md) · [Architecture](ARCHITECTURE.md) · Audit · [README permissions](../README.md#permissions-explained)
 
 ## Summary
 
@@ -39,7 +39,7 @@ backups deliberately omit raw MACs (2.0.2 changelog). Deleting app data or unins
 everything listed above.
 
 Diagnostics never touch the disk or the network. [`KokerLog`](../java/com/buddyapps/kokerqualizer/KokerLog.java)
-([audit P2-1](AUDIT-2026-12-04.md#p2-1)) keeps at most 40 recent recoverable errors — a tag, a short
+(audit P2-1) keeps at most 40 recent recoverable errors — a tag, a short
 message and an exception class — in RAM for the life of the process, so the Audio Health Check can
 show why an effect failed. It is cleared when the process dies, is not exported, and is never sent
 anywhere. `Logcat` output is emitted only when the system log level or the debug flag allows it.
@@ -80,13 +80,13 @@ The app makes network requests in exactly two situations, both user-initiated or
    third parties; Google's own privacy policy applies to them.
 2. **Playlist sync** — the app fetches the public playlist pages you added, over HTTPS, to read track
    lists. These requests carry **only the WebView cookies for the exact host being fetched**
-   ([audit P1-4](AUDIT-2026-12-04.md#p1-4) closed), so a sync never forwards another site's session.
+   (audit P1-4 closed), so a sync never forwards another site's session.
 
 There is no other endpoint. The app does not call a server owned by the project, does not phone home on
 start, and does not sync presets anywhere.
 
 `INTERNET` is the only network permission declared. `ACCESS_NETWORK_STATE` was removed after
-[audit P1-5](AUDIT-2026-12-04.md#p1-5), because nothing in the app ever read connectivity state.
+audit P1-5, because nothing in the app ever read connectivity state.
 
 ## Cookies
 
@@ -95,7 +95,7 @@ out of YouTube inside the player, or clearing app data, removes it. Nothing copi
 the device.
 
 Cookies are written to disk on lifecycle boundaries only (activity pause/stop, app shutdown), not on
-every page load, after [audit P1-4](AUDIT-2026-12-04.md#p1-4).
+every page load, after audit P1-4.
 
 <a id="everything-else-the-app-can-see-and-why"></a>
 ## Everything else the app can see, and why

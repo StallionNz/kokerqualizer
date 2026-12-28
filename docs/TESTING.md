@@ -3,10 +3,10 @@
 What is tested, what is not, and how to run it. The short version: a plain-Java harness exercises the
 model, codec and gain-curve layer. The curve arithmetic that used to be trapped inside
 `EqEngine.applyCurrent()` now lives in pure `EqStore` functions and is covered here
-([audit P2-8](AUDIT-2026-12-04.md#p2-8)); what remains untested is the Android plumbing around it —
+(audit P2-8); what remains untested is the Android plumbing around it —
 effect binding, session handling, lifecycle and every `View`.
 
-Related: [Building](BUILDING.md) · [Architecture](ARCHITECTURE.md) · [Audit](AUDIT-2026-12-04.md) · [Roadmap](ROADMAP.md)
+Related: [Building](BUILDING.md) · [Architecture](ARCHITECTURE.md) · Audit · [Roadmap](ROADMAP.md)
 
 ## The harness
 
@@ -21,7 +21,7 @@ Related: [Building](BUILDING.md) · [Architecture](ARCHITECTURE.md) · [Audit](A
 Each check is one line: `check("clamp NaN -> 0", EqStore.clamp(Float.NaN, -18f, 18f) == 0f);`.
 Checks live in named `private static void` cases that `main` registers with `runCase`, which catches
 anything the case throws and keeps going, so one broken case cannot hide the rest
-([audit P4-3](AUDIT-2026-12-04.md#p4-3)). Each case prints `ok   <name> (N ms)` or `FAIL <name>`;
+(audit P4-3). Each case prints `ok   <name> (N ms)` or `FAIL <name>`;
 failed assertions print `FAIL: <name>` to stderr, and the run ends with
 `KokerUnitTests: N assertions passed, M failed.`
 
@@ -62,8 +62,8 @@ echo "exit=$?"
 ```
 
 The same class list is documented in the header comment of `KokerUnitTests.java` — keep the two in
-sync. CI runs exactly this list ([audit P4-2](AUDIT-2026-12-04.md#p4-2), `.github/workflows/ci.yml`),
-while `build-apk.sh` owns the shipping build ([P4-1](AUDIT-2026-12-04.md#p4-1)).
+sync. CI runs exactly this list (audit P4-2, `.github/workflows/ci.yml`),
+while `build-apk.sh` owns the shipping build (P4-1).
 
 Only the classes actually referenced are compiled, which is why the list is explicit rather than
 `find java -name '*.java'`: compiling a `View` subclass pulls in the whole framework and fails on a
@@ -84,9 +84,9 @@ plain JVM.
 | YouTube parsing | playlist URL parsing across both known page schemas, and the player host allowlist (document hosts versus sign-in, media and rejected Google hosts) |
 | Session broadcasts | `AudioSessionGate` accepts an observed playback, delays a session the platform did not list, and rejects an unknown open that names no package |
 | Measurement capture | `PcmFramer` joins short microphone reads into one FFT frame and keeps the leftover tail |
-| Gain curve | `computeEffectiveGains` — flat preset, ±18 dB clamp, NaN/Infinity bands, tilt, loudness weight, solo window, highway boost ([P2-8](AUDIT-2026-12-04.md#p2-8)) |
+| Gain curve | `computeEffectiveGains` — flat preset, ±18 dB clamp, NaN/Infinity bands, tilt, loudness weight, solo window, highway boost (P2-8) |
 | Auto-gain | `peakGainDb` and `autoGainCompDb` — threshold, 0.55 dB/dB slope, 12 dB cap, non-finite input |
-| Band mapping | `interpolateGainAt` / `resampleGains` — log-axis midpoint, endpoint clamping, monotonicity, empty and null layouts ([P2-7](AUDIT-2026-12-04.md#p2-7)) |
+| Band mapping | `interpolateGainAt` / `resampleGains` — log-axis midpoint, endpoint clamping, monotonicity, empty and null layouts (P2-7) |
 | Measurement DSP | Impulse FFT flatness, tone peak bin, Hann normalisation, zero-padding, band response, normalisation, dip → boost, cut-only, trust window, deadband, ±6 dB cap, 6 dB boost budget, quality flags, log-axis gain mapping ([architecture](ARCHITECTURE.md#measurement-assistant)) |
 | Backup dry-run validation | `EqStore.validateBackupJson` — full v4 envelope, Downloads privacy backup (no `btRules`), single-preset and legacy bare `bands10` envelopes, empty/oversized (>2 MB), truncated/non-object/trailing JSON, foreign `app`, invalid/future `formatVersion`, wrong-type inner arrays/objects, and warnings for duplicate preset IDs, missing `activePresetId` and unknown fields |
 
@@ -98,15 +98,15 @@ slider value, and why the curve a 5-band HAL receives is the same shape the deck
 Ranked by risk — these are the tests worth writing next:
 
 1. **`EqStore` persistence round-trip** — save → load → compare, and the migration path for
-   `formatVersion` ([P2-2](AUDIT-2026-12-04.md#p2-2)). The store needs a `Context`, so this either
+   `formatVersion` (P2-2). The store needs a `Context`, so this either
    needs a fake prefs layer or a pure serialise/deserialise entry point.
-2. **`EqStore.importJson` live store mutation** — dry-run envelope/type/warning validation is covered via `EqStore.validateBackupJson`, while live `SharedPreferences` merge behaviour still awaits a fake prefs layer ([P2-2](AUDIT-2026-12-04.md#p2-2)).
+2. **`EqStore.importJson` live store mutation** — dry-run envelope/type/warning validation is covered via `EqStore.validateBackupJson`, while live `SharedPreferences` merge behaviour still awaits a fake prefs layer (P2-2).
 3. **Sleep timer** — deadline persistence and end-of-track re-arm
-   ([P0-3](AUDIT-2026-12-04.md#p0-3)).
+   (P0-3).
 4. **Intent handling** — extra validation in `BluetoothAndBootReceiver`
-   ([P1-1](AUDIT-2026-12-04.md#p1-1)).
+   (P1-1).
 5. **`Settings` snapshot isolation** — a test that mutates settings from one thread while the curve
-   is computed from another, once [P2-3](AUDIT-2026-12-04.md#p2-3) makes `Settings` immutable.
+   is computed from another, once P2-3 makes `Settings` immutable.
 6. **Anything visual** — no instrumentation, no screenshot tests, no emulator job. All UI verification
    is manual and described in [CONTRIBUTING.md](../CONTRIBUTING.md#pull-request-checklist).
 7. **Measurement capture on real hardware** — `MeasurementAnalyzer` is covered, but `AudioRecord`,
@@ -135,15 +135,15 @@ checklist referenced from the PR template.
 |---|---|
 | Fresh install, no permissions | Deck loads, EQ applies, no crash, permission prompts appear one at a time |
 | Preset drag | No jank, curve follows the finger, sound follows the curve |
-| Rotation, portrait ↔ landscape | Deck, orb and Car Mode re-layout; no lost knob focus; an open sub-panel and the preset chip strip re-fit without a recreate ([P5-3](AUDIT-2026-12-04.md#p5-3)) |
-| Bluetooth connect / disconnect | Auto-start, assigned preset, return-to-speaker on disconnect; one connection starts the service once, not twice ([P1-1](AUDIT-2026-12-04.md#p1-1)) |
+| Rotation, portrait ↔ landscape | Deck, orb and Car Mode re-layout; no lost knob focus; an open sub-panel and the preset chip strip re-fit without a recreate (P5-3) |
+| Bluetooth connect / disconnect | Auto-start, assigned preset, return-to-speaker on disconnect; one connection starts the service once, not twice (P1-1) |
 | Screen off for 10 minutes | DSP still applied, battery not visibly drained, visualiser not capturing |
 | Sleep timer 15 min | Audio fades and stops; survives a process death only after
-[P0-3](AUDIT-2026-12-04.md#p0-3) |
+P0-3 |
 | Widget buttons | All three work; a broadcast from another app is rejected |
 | In-app YouTube | Sign-in persists, playlist syncs, embed fallback works |
 | Shutdown ⏻ | Effect released, orb removed, notification gone, other apps paused |
-| TalkBack | Every deck band is focusable and adjustable in 0.5 dB steps, the rotary knobs expose scroll actions, and the morph pad/orb announce their state ([P3-1](AUDIT-2026-12-04.md#p3-1)) |
+| TalkBack | Every deck band is focusable and adjustable in 0.5 dB steps, the rotary knobs expose scroll actions, and the morph pad/orb announce their state (P3-1) |
 | Mic measurement | Six seconds of pink noise on speakers; a usable result shows per-band cuts; the previous preset is restored on stop and on leaving the panel; the new preset is not applied over the old one |
 | Measurement history | Create two measured presets; both appear newest-first with time and cut/boost summary; **Load** activates one; **A/B** activates it and taps compare against the earlier preset; deleting a row keeps the preset; rename a measured preset and its row shows the new name; delete a measured preset and its row disappears (and an A/B row pointing at it falls back to flat) |
 | Status banner | Copy a preset, queue a track and set a sleep timer in quick succession: one banner replaces the previous message, TalkBack announces it, tapping dismisses it, and nothing stacks at the bottom of the screen |
@@ -181,5 +181,5 @@ yielded.
 
 - [Building](BUILDING.md#run-the-tests) — the same commands in the build context
 - [Architecture](ARCHITECTURE.md) — why `EqEngine` is hard to test today
-- [Audit](AUDIT-2026-12-04.md#p2-8) — the testability finding
+- Audit — the testability finding
 - [Roadmap](ROADMAP.md) — when coverage work is scheduled

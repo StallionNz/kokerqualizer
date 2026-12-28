@@ -10,7 +10,7 @@ Thank you for your interest in improving **Kokerqualizer**!
 | [docs/BUILDING.md](docs/BUILDING.md) | The `aapt2` → `javac` → `d8` → `apksigner` pipeline, signing and release steps |
 | [docs/TESTING.md](docs/TESTING.md) | The plain-Java harness, how to run it, and what is not covered yet |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | What is planned — pick work from here so effort is not duplicated |
-| [docs/AUDIT-2026-12-04.md](docs/AUDIT-2026-12-04.md) | Known issues with IDs; reference one in your PR if you fix it |
+| docs/AUDIT-2026-12-04.md | Known issues with IDs; reference one in your PR if you fix it |
 
 The [documentation index](docs/README.md) lists the whole set.
 
@@ -40,6 +40,6 @@ authoritative list; a PR that does not tick it will be asked to. In short:
 - [ ] Tested on portrait and landscape orientations (including Car Mode and Floating Orb if touched).
 - [ ] No secrets, keystores, personal tokens, or build artifacts committed.
   **Note:** `.gitignore` does not yet cover `*.jks`/`*.keystore` — double-check before committing
-  ([audit P4-7](docs/AUDIT-2026-12-04.md#p4-7)).
+  (audit P4-7).
 - [ ] Documentation updated if user-facing behavior changed: `README.md` for features and permissions,
       `CHANGELOG.md` for releases, [docs/PRIVACY.md](docs/PRIVACY.md) if storage or network behavior changed.

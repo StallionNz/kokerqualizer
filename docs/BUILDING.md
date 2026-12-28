@@ -4,11 +4,11 @@ Kokerqualizer builds with **no Gradle and no AndroidX**: `aapt2`, `javac`, `d8`,
 `apksigner`. This document is the canonical pipeline.
 
 > **Status:** `build-apk.sh` at the repository root implements the pipeline below
-> ([audit P4-1](AUDIT-2026-12-04.md#p4-1) closed). The commands are still shown step by step so a
+> (audit P4-1 closed). The commands are still shown step by step so a
 > failure can be reproduced and understood. The script itself has not been executed in the
 > documentation environment (no JDK/SDK there); the first CI run is what proves it.
 
-Related: [Architecture](ARCHITECTURE.md) · [Testing](TESTING.md) · [Releasing](#release-build) · [Audit](AUDIT-2026-12-04.md)
+Related: [Architecture](ARCHITECTURE.md) · [Testing](TESTING.md) · [Releasing](#release-build) · Audit
 
 ## Prerequisites
 
@@ -61,8 +61,8 @@ compileSdk=36
 `compileSdk` selects `platforms/android-<compileSdk>/android.jar` and must match the platform the
 code is compiled against. `minSdk` and `targetSdk` are passed to `aapt2 link
 --min-sdk-version/--target-sdk-version`, and `minSdk` also becomes `d8 --min-api`, so the manifest
-and the dex never disagree with `app.properties` ([audit P0-1](AUDIT-2026-12-04.md#p0-1),
-[P4-5](AUDIT-2026-12-04.md#p4-5) closed).
+and the dex never disagree with `app.properties` (audit P0-1,
+P4-5 closed).
 
 ## One command
 
@@ -152,7 +152,7 @@ keytool -genkeypair -v -keystore koker-release.jks -alias koker \
 "$BT/apksigner" verify --print-certs kokerqualizer-2.0.18.apk
 ```
 
-`*.jks` and `*.keystore` are in `.gitignore` ([audit P4-7](AUDIT-2026-12-04.md#p4-7)), so a
+`*.jks` and `*.keystore` are in `.gitignore` (audit P4-7), so a
 release key cannot be committed by accident — but that also means it is not backed up by the repo.
 Keep a copy somewhere safe: losing it means you can no longer update an installed release build.
 
@@ -177,10 +177,10 @@ If the build already on the phone was signed with a different key, `adb install 
 Check, every release:
 
 - `versionCode` / `versionName` match `app.properties`
-- `targetSdkVersion` is present and current — [P0-1](AUDIT-2026-12-04.md#p0-1)
+- `targetSdkVersion` is present and current — P0-1
 - the permission list matches [README.md](../README.md#permissions-explained) and
   [PRIVACY.md](PRIVACY.md) — no stragglers like `ACCESS_NETWORK_STATE`
-  ([P1-5](AUDIT-2026-12-04.md#p1-5))
+  (P1-5)
 - `apksigner verify` passes
 
 <a id="run-the-tests"></a>
@@ -210,7 +210,7 @@ java -cp "build/test:$PLATFORM" com.buddyapps.kokerqualizer.KokerUnitTests
 ```
 
 Exit status 1 means at least one check failed. Wire this into the build script so a release cannot be
-produced from a red tree ([P4-2](AUDIT-2026-12-04.md#p4-2)).
+produced from a red tree (P4-2).
 
 <a id="release-build"></a>
 ## Release build
@@ -245,4 +245,4 @@ The release contract, in order:
 - [Testing](TESTING.md) — what the harness covers and how to extend it
 - [Architecture](ARCHITECTURE.md) — what you are compiling
 - [Roadmap](ROADMAP.md) — build-script and CI work items
-- [Audit](AUDIT-2026-12-04.md#p4-1) — why this page exists
+- Audit — why this page exists

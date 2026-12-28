@@ -1,6 +1,6 @@
 # Roadmap
 
-Where the project is going, derived directly from the [repository audit](AUDIT-2026-12-04.md). Every
+Where the project is going, derived directly from the repository audit. Every
 item below is a link to the finding that justifies it — nothing here is invented scope.
 
 | | |
@@ -9,7 +9,7 @@ item below is a link to the finding that justifies it — nothing here is invent
 | Basis | 40 audit findings (2026-12-04), 7 follow-up findings (2026-12-05), and 110 v2.0.18 findings (2026-12-28) |
 | Dates | Deliberately none. Milestones are ordered, not scheduled |
 
-Related: [Audit](AUDIT-2026-12-04.md) · [Architecture](ARCHITECTURE.md) · [Building](BUILDING.md) · [Testing](TESTING.md) · [CHANGELOG](../CHANGELOG.md)
+Related: Audit · [Architecture](ARCHITECTURE.md) · [Building](BUILDING.md) · [Testing](TESTING.md) · [CHANGELOG](../CHANGELOG.md)
 
 ## Status — 2026-12-04
 
@@ -49,8 +49,7 @@ A ✅ in the milestone tables below marks work that shipped in that pass.
 Still open: nothing on the audit. P2-1 stays **Partly fixed** by design (the UI-layer catches in
 onboarding and dialogs remain silent), and the drawer's `DrawerPanels.Host` surface stays in the
 activity on purpose.
-[AUDIT-2026-12-04.md#implementation-status](AUDIT-2026-12-04.md#implementation-status) is the
-per-finding record.
+The internal audit record is the per-finding record.
 
 ## How to use this page
 
@@ -66,11 +65,11 @@ The app cannot be honestly released to a current Play target until these are don
 
 | # | Item | Finding |
 |---|---|---|
-| ✅ 1 | Declare `targetSdk=36` and `compileSdk=36`; make the build consume them; re-test foreground service, notifications, insets, back | [P0-1](AUDIT-2026-12-04.md#p0-1) |
-| ✅ 2 | Throttle knob-drag DSP updates to the frame clock; reuse band arrays | [P0-4](AUDIT-2026-12-04.md#p0-4) |
-| ✅ 3 | Move `EqStore.save()` to one background writer with debounce | [P0-5](AUDIT-2026-12-04.md#p0-5) |
-| ✅ 4 | Make Mono actually downmix, or rename it | [P0-2](AUDIT-2026-12-04.md#p0-2) |
-| ✅ 5 | Persist the sleep timer; smooth the fade; re-arm end-of-track on skip | [P0-3](AUDIT-2026-12-04.md#p0-3) |
+| ✅ 1 | Declare `targetSdk=36` and `compileSdk=36`; make the build consume them; re-test foreground service, notifications, insets, back | P0-1 |
+| ✅ 2 | Throttle knob-drag DSP updates to the frame clock; reuse band arrays | P0-4 |
+| ✅ 3 | Move `EqStore.save()` to one background writer with debounce | P0-5 |
+| ✅ 4 | Make Mono actually downmix, or rename it | P0-2 |
+| ✅ 5 | Persist the sleep timer; smooth the fade; re-arm end-of-track on skip | P0-3 |
 
 Exit criteria: a signed release whose `targetSdkVersion` is current, with no per-touch full-chain
 reapply and no main-thread whole-database write.
@@ -81,12 +80,12 @@ Security and privacy work, all of it independently small.
 
 | # | Item | Finding |
 |---|---|---|
-| ✅ 1 | Stop `BluetoothAndBootReceiver` from accepting unsolicited actions/extras | [P1-1](AUDIT-2026-12-04.md#p1-1) |
-| ✅ 2 | Disable scripted popups; minimise and guard the `KokerYT` bridge | [P1-3](AUDIT-2026-12-04.md#p1-3) |
-| ✅ 3 | Flush cookies on lifecycle boundaries only; scope playlist-sync cookies to their host | [P1-4](AUDIT-2026-12-04.md#p1-4) |
-| ✅ 4 | Remove `ACCESS_NETWORK_STATE` (or actually use it) | [P1-5](AUDIT-2026-12-04.md#p1-5) |
-| ✅ 5 | Stop forcing the player view visible; drive visibility from the controller | [P1-6](AUDIT-2026-12-04.md#p1-6) |
-| ✅ 6 | Replace the audio-focus "griefing" shutdown with explicit session pauses | [P1-2](AUDIT-2026-12-04.md#p1-2) |
+| ✅ 1 | Stop `BluetoothAndBootReceiver` from accepting unsolicited actions/extras | P1-1 |
+| ✅ 2 | Disable scripted popups; minimise and guard the `KokerYT` bridge | P1-3 |
+| ✅ 3 | Flush cookies on lifecycle boundaries only; scope playlist-sync cookies to their host | P1-4 |
+| ✅ 4 | Remove `ACCESS_NETWORK_STATE` (or actually use it) | P1-5 |
+| ✅ 5 | Stop forcing the player view visible; drive visibility from the controller | P1-6 |
+| ✅ 6 | Replace the audio-focus "griefing" shutdown with explicit session pauses | P1-2 |
 
 Exit criteria: no exported component accepts unauthenticated input; the permission list matches
 [PRIVACY.md](PRIVACY.md) exactly.
@@ -97,13 +96,13 @@ Make the tree self-checking. This milestone unblocks all the later refactors.
 
 | # | Item | Finding |
 |---|---|---|
-| ✅ 1 | Commit `build-apk.sh` driving aapt2 → javac → d8 → zipalign → apksigner | [P4-1](AUDIT-2026-12-04.md#p4-1) |
-| ✅ 2 | GitHub Actions: `-Xlint:all` compile + test harness on every PR, build + `SHA256SUMS` on tag | [P4-2](AUDIT-2026-12-04.md#p4-2) |
-| ✅ 3 | Split the harness into named cases with per-case isolation | [P4-3](AUDIT-2026-12-04.md#p4-3) |
-| ✅ 4 | Extract `computeEffectiveGains()` and test it; interpolate the HAL fallback mapping | [P2-8](AUDIT-2026-12-04.md#p2-8), [P2-7](AUDIT-2026-12-04.md#p2-7) |
-| ✅ 5 | Validate import envelopes, merge settings by field, regenerate colliding preset IDs | [P2-2](AUDIT-2026-12-04.md#p2-2) |
-| ✅ 6 | Add failure logging behind a debug flag so the 120 swallowed exceptions are diagnosable | [P2-1](AUDIT-2026-12-04.md#p2-1) |
-| ✅ 7 | Extend `.gitignore` to keystores, IDE files, build output | [P4-7](AUDIT-2026-12-04.md#p4-7) |
+| ✅ 1 | Commit `build-apk.sh` driving aapt2 → javac → d8 → zipalign → apksigner | P4-1 |
+| ✅ 2 | GitHub Actions: `-Xlint:all` compile + test harness on every PR, build + `SHA256SUMS` on tag | P4-2 |
+| ✅ 3 | Split the harness into named cases with per-case isolation | P4-3 |
+| ✅ 4 | Extract `computeEffectiveGains()` and test it; interpolate the HAL fallback mapping | P2-8, P2-7 |
+| ✅ 5 | Validate import envelopes, merge settings by field, regenerate colliding preset IDs | P2-2 |
+| ✅ 6 | Add failure logging behind a debug flag so the 120 swallowed exceptions are diagnosable | P2-1 |
+| ✅ 7 | Extend `.gitignore` to keystores, IDE files, build output | P4-7 |
 
 Exit criteria: a red PR cannot merge; a release cannot be built from an untested tree; the published
 APK's version and checksum are reproducible.
@@ -112,25 +111,25 @@ APK's version and checksum are reproducible.
 
 | # | Item | Finding |
 |---|---|---|
-| ✅ 1 | Make `Settings` copy-on-write and swap atomically — readers get snapshots, every write goes through `updateSettings()`, 35 sites converted | [P2-3](AUDIT-2026-12-04.md#p2-3) |
-| ✅ 1b | Single source of truth for A/B — verified: one stored id, cleared on delete, derived mode self-heals | [P2-4](AUDIT-2026-12-04.md#p2-4) |
-| ✅ 2 | Stop visualiser capture when nothing is visible / screen off — paused in Zen mode, while a panel is open, and whenever the screen is not interactive | [P2-5](AUDIT-2026-12-04.md#p2-5) |
-| ✅ 3 | Guard `appWatchTick` on automation-enabled + notification access + screen on | [P2-6](AUDIT-2026-12-04.md#p2-6) |
+| ✅ 1 | Make `Settings` copy-on-write and swap atomically — readers get snapshots, every write goes through `updateSettings()`, 35 sites converted | P2-3 |
+| ✅ 1b | Single source of truth for A/B — verified: one stored id, cleared on delete, derived mode self-heals | P2-4 |
+| ✅ 2 | Stop visualiser capture when nothing is visible / screen off — paused in Zen mode, while a panel is open, and whenever the screen is not interactive | P2-5 |
+| ✅ 3 | Guard `appWatchTick` on automation-enabled + notification access + screen on | P2-6 |
 
 ## M5 — Reachability and polish
 
 | # | Item | Finding |
 |---|---|---|
-| ✅ 1 | Extract `res/values/strings.xml` — shell, widgets, channel, permissions, measurement, deck dialogs, all Car Mode copy, panel hints, panel body copy and status messages done (218 strings) | [P3-4](AUDIT-2026-12-04.md#p3-4) |
-| ✅ 2 | Content descriptions and adjustable virtual views for every canvas control — descriptions, knob scroll actions and per-band deck nodes done | [P3-1](AUDIT-2026-12-04.md#p3-1) |
-| ✅ 3 | 48 dp widget targets; `paddingStart`/`End`; readable mini-widget text; contrast pass | [P3-2](AUDIT-2026-12-04.md#p3-2), [P3-3](AUDIT-2026-12-04.md#p3-3), [P3-6](AUDIT-2026-12-04.md#p3-6) |
-| ✅ 4 | Adaptive + monochrome icon, `roundIcon` | [P3-5](AUDIT-2026-12-04.md#p3-5), [P5-8](AUDIT-2026-12-04.md#p5-8) |
-| ✅ 5 | Dark `windowBackground` to kill the cold-start flash | [P5-2](AUDIT-2026-12-04.md#p5-2) |
-| ✅ 6 | Diff widget state before pushing; stop refresh storms | [P5-1](AUDIT-2026-12-04.md#p5-1) |
-| ✅ 7 | One dispatcher for sync work, shut down with the service | [P5-4](AUDIT-2026-12-04.md#p5-4) |
-| ✅ 8 | Replace all Toasts with one status presenter — `KokerStatus` banner, Toast only when no Activity exists | [P5-6](AUDIT-2026-12-04.md#p5-6) |
-| ✅ 9 | Per-permission rationale flows with a usable "not now" path — done for mic, Bluetooth, notifications and Car Mode location | [P5-5](AUDIT-2026-12-04.md#p5-5) |
-| ✅ 10 | Continue breaking `MainActivity` into controllers — bottom bar, undo/redo, permissions, backup, preset bar, tilt card, header, visualiser/glow, EQ deck and morph pad extracted; the activity is a composition root | [P5-7](AUDIT-2026-12-04.md#p5-7) |
+| ✅ 1 | Extract `res/values/strings.xml` — shell, widgets, channel, permissions, measurement, deck dialogs, all Car Mode copy, panel hints, panel body copy and status messages done (218 strings) | P3-4 |
+| ✅ 2 | Content descriptions and adjustable virtual views for every canvas control — descriptions, knob scroll actions and per-band deck nodes done | P3-1 |
+| ✅ 3 | 48 dp widget targets; `paddingStart`/`End`; readable mini-widget text; contrast pass | P3-2, P3-3, P3-6 |
+| ✅ 4 | Adaptive + monochrome icon, `roundIcon` | P3-5, P5-8 |
+| ✅ 5 | Dark `windowBackground` to kill the cold-start flash | P5-2 |
+| ✅ 6 | Diff widget state before pushing; stop refresh storms | P5-1 |
+| ✅ 7 | One dispatcher for sync work, shut down with the service | P5-4 |
+| ✅ 8 | Replace all Toasts with one status presenter — `KokerStatus` banner, Toast only when no Activity exists | P5-6 |
+| ✅ 9 | Per-permission rationale flows with a usable "not now" path — done for mic, Bluetooth, notifications and Car Mode location | P5-5 |
+| ✅ 10 | Continue breaking `MainActivity` into controllers — bottom bar, undo/redo, permissions, backup, preset bar, tilt card, header, visualiser/glow, EQ deck and morph pad extracted; the activity is a composition root | P5-7 |
 
 ## Beyond the audit
 
@@ -151,8 +150,8 @@ neither of which fits the zero-dependency constraint today.
 ## Housekeeping done in the 2026-12-04 documentation pass
 
 - `SECURITY.md` version table corrected from 1.5.x to the current line
-  ([P4-4](AUDIT-2026-12-04.md#p4-4)).
-- This documentation set created: [audit](AUDIT-2026-12-04.md),
+  (P4-4).
+- This documentation set created: audit,
   [architecture](ARCHITECTURE.md), [building](BUILDING.md), [testing](TESTING.md),
   [privacy](PRIVACY.md), [roadmap](ROADMAP.md), [docs index](README.md), and
   [PR template](../.github/PULL_REQUEST_TEMPLATE.md).

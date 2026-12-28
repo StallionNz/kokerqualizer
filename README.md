@@ -4,12 +4,11 @@ A standalone, zero-bloat Android graphic equalizer, mastering DSP deck, floating
 
 ## Project status
 
-All findings from the [2026-12-04](docs/AUDIT-2026-12-04.md), [2026-12-05](docs/AUDIT-2026-12-05.md),
-and [2026-12-28](docs/AUDIT-2026-12-28.md) repository audits are closed and every milestone in
-the [roadmap](docs/ROADMAP.md) is done. Recoverable failures in the engine, service, store, sleep
-timer, overlays and Health Check report through `KokerLog`. `MainActivity` acts as the deck
-composition root across dedicated controllers, and the drawer's `DrawerPanels.Host` callback surface
-stays in the activity by design.
+All findings from the 2026-12-04, 2026-12-05, and 2026-12-28 repository audits are closed and every
+milestone in the [roadmap](docs/ROADMAP.md) is done. Recoverable failures in the engine, service,
+store, sleep timer, overlays and Health Check report through `KokerLog`. `MainActivity` acts as the
+deck composition root across dedicated controllers, and the drawer's `DrawerPanels.Host` callback
+surface stays in the activity by design.
 
 See [CHANGELOG.md](CHANGELOG.md) for current 2.0.18 release notes and [docs/RELEASE-2.0.3.md](docs/RELEASE-2.0.3.md)
 for baseline upgrade notes.
@@ -68,14 +67,14 @@ for baseline upgrade notes.
 Each permission is optional unless marked otherwise, and decline paths are documented in
 [docs/PRIVACY.md](docs/PRIVACY.md#everything-else-the-app-can-see-and-why). The list above is exactly
 what `AndroidManifest.xml` declares — `ACCESS_NETWORK_STATE` was removed in the audit response
-([P1-5](docs/AUDIT-2026-12-04.md#p1-5)).
+(P1-5).
 
 <a id="support-matrix"></a>
 ## Support matrix
 
 Generated from [`app.properties`](app.properties) by `tools/readme-versions.sh`. CI fails when this
 block and the build configuration disagree, so the published levels are the ones the APK is actually
-built against ([audit P4-5](docs/AUDIT-2026-12-04.md#p4-5)). The app is tested by hand on Android 9
+built against (audit P4-5). The app is tested by hand on Android 9
 through 16.
 
 <!-- versions:start -->
@@ -110,8 +109,8 @@ export ANDROID_HOME=$HOME/android-sdk
 
 ## Documentation
 
-Start at the **[documentation index](docs/README.md)**. Every page is cross-linked and every technical
-claim traces back to the [2026-12-04 repository audit](docs/AUDIT-2026-12-04.md).
+Start at the **[documentation index](docs/README.md)**. Every page is cross-linked and technical
+notes align with the current codebase.
 
 | Document | Contents |
 |---|---|
@@ -120,10 +119,7 @@ claim traces back to the [2026-12-04 repository audit](docs/AUDIT-2026-12-04.md)
 | [docs/RELEASE-2.0.3.md](docs/RELEASE-2.0.3.md) | What this build changes, install/upgrade steps, known limitations |
 | [docs/TESTING.md](docs/TESTING.md) | What the harness covers, how to run it, what is untested, manual test matrix |
 | [docs/PRIVACY.md](docs/PRIVACY.md) | Exactly what is stored, captured and sent — and what can be turned off |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | Milestones derived from the audit — all complete |
-| [docs/AUDIT-2026-12-04.md](docs/AUDIT-2026-12-04.md) | 40 prioritised findings (P0–P5), all closed, with evidence and what changed |
-| [docs/AUDIT-2026-12-05.md](docs/AUDIT-2026-12-05.md) | Follow-up security, preset-lock, backup and measurement audit — all closed |
-| [docs/AUDIT-2026-12-28.md](docs/AUDIT-2026-12-28.md) | Full-repository v2.0.18 audit (110 findings across DSP, targetSdk 36, UI/a11y, sync, store, CI & docs) — all closed |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Milestones derived from the internal audits — all complete |
 
 ## Contributing & Security
 
@@ -134,5 +130,4 @@ claim traces back to the [2026-12-04 repository audit](docs/AUDIT-2026-12-04.md)
 ## License
 
 Licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) for attribution; the
-provenance of the built-in Auto-EQ profile curves is tracked in
-[audit finding P4-6](docs/AUDIT-2026-12-04.md#p4-6).
+provenance of the built-in Auto-EQ profile curves is tracked in `NOTICE` (audit finding P4-6).

@@ -2,7 +2,7 @@
 
 This is the security policy for Kokerqualizer. The complete data inventory — what is stored, what is
 captured, what leaves the device — lives in **[docs/PRIVACY.md](docs/PRIVACY.md)**. Known weaknesses in
-the current implementation are tracked in the [repository audit](docs/AUDIT-2026-12-04.md#p1--security-and-privacy-exposure).
+the current implementation are tracked in the repository audit.
 
 ## Reporting a Vulnerability
 
@@ -27,7 +27,7 @@ believe the description is inaccurate:
 
 - **Notification access** is used to read the active media session for Now Playing / skip controls,
   and on shutdown the app pauses those sessions explicitly. It does **not** steal audio focus; the
-  old focus trick was removed in the audit response ([P1-2](docs/AUDIT-2026-12-04.md#p1-2)).
+  old focus trick was removed in the audit response (P1-2).
 - **`RECORD_AUDIO`** feeds Android's `Visualizer` for on-screen meters; audio is never written to
   disk or transmitted.
 - **Widget receivers are exported** (the launcher requires it) and are authenticated with a private
@@ -36,7 +36,7 @@ believe the description is inaccurate:
   Bluetooth ACL/A2DP broadcasts. It declares *only* those protected actions. Audio-effect session
   open/close is registered at runtime by `EqService`, and that receiver has to stay exported so
   music apps can reach it. A session id is applied only when the platform reports that playback;
-  a broadcast any app can forge is ignored ([audit P1-1](docs/AUDIT-2026-12-04.md#p1-1)).
+  a broadcast any app can forge is ignored (audit P1-1).
 
 ## Privacy & Local-Only Design
 

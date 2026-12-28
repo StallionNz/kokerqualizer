@@ -4,7 +4,7 @@
 
 Fixes / relates to:
 
-- Audit finding: <!-- e.g. docs/AUDIT-2026-12-04.md#p0-4 -->
+- Audit finding: <!-- e.g. audit P0-4 -->
 - Roadmap item: <!-- e.g. M1 #2 -->
 
 ## Type
@@ -28,7 +28,7 @@ Fixes / relates to:
 - [ ] No `Paint`, `Path`, `RectF` or `Shader` allocation added inside `onDraw()`
 - [ ] No new third-party dependency, no AndroidX, no Gradle
 - [ ] No strings hardcoded where a resource already exists; no new hardcoded copy without a
-      [P3-4](../docs/AUDIT-2026-12-04.md#p3-4) note
+      P3-4 note
 - [ ] Any new `Intent` extra is validated before use
 - [ ] No keystore, token, personal path or build artifact committed
 - [ ] `CHANGELOG.md` updated if user-facing behaviour changed

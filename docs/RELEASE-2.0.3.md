@@ -5,7 +5,7 @@
 | **Version** | `2.0.3` (versionCode 34) |
 | **minSdk / targetSdk / compileSdk** | 28 / 36 / 36 |
 | **Dependencies** | none — no Gradle, no AndroidX, no third-party libraries, no analytics, no backend |
-| **Source of truth** | [CHANGELOG.md](../CHANGELOG.md) (per-change detail), [AUDIT-2026-12-04.md](AUDIT-2026-12-04.md) (findings and status) |
+| **Source of truth** | [CHANGELOG.md](../CHANGELOG.md) (per-change detail) |
 
 This build is the response to the repository audit: 40 findings, all closed and every roadmap
 milestone done — one finding deliberately partial (P2-1 logs recoverable failures in the engine,
@@ -89,7 +89,7 @@ uninstall deletes app data. Release signing and verification steps are in
 - `MainActivity` is down from 1,635 to 626 lines across the audit and this batch: bottom bar, undo,
   permissions, backup, preset bar, tilt card, header, visualiser/glow, EQ deck and morph pad are all
   controllers, and the activity is a composition root. Only the drawer's `DrawerPanels.Host` callback
-  surface stays inside it ([audit P5-7](AUDIT-2026-12-04.md#p5-7) closed).
+  surface stays inside it (audit P5-7 closed).
 - The README version/SDK table is generated from `app.properties` by `tools/readme-versions.sh`, and
   CI fails when it drifts.
 - `KokerWork` owns the single `koker-io` thread; the ad-hoc executors it replaced are gone.

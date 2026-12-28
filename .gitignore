@@ -9,12 +9,35 @@ captures/
 *.log
 SHA256SUMS.txt
 
-# Signing material — never commit these
+# Audit documents — keep local only
+AUDIT*.md
+*AUDIT*.md
+docs/AUDIT-*.md
+
+# Signing material, secrets, keys and credentials — never commit these
 *.keystore
 *.jks
 *.p12
+*.pfx
+*.pem
+*.key
+*.crt
+*.cer
+*.der
+*.ppk
+*.gpg
+*.asc
+*.idsig
+*.secret
 keystore.properties
 signing.properties
+.env
+.env.*
+*.env
+secrets.*
+*credentials*.json
+service-account*.json
+google-services.json
 
 # Local tooling and SDK paths
 local.properties

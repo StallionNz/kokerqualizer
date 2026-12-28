@@ -11,7 +11,7 @@ where the seams are. Read this before changing anything that touches audio.
 | Source size | 60 files, 30,683 lines in `java/` |
 | Status | Living document; verified against the 2.0.18 (`versionCode` 72) working tree (2026-12-28) |
 
-Related: [Building](BUILDING.md) · [Testing](TESTING.md) · [Audit](AUDIT-2026-12-04.md) · [Roadmap](ROADMAP.md)
+Related: [Building](BUILDING.md) · [Testing](TESTING.md) · Audit · [Roadmap](ROADMAP.md)
 
 ## The one-paragraph version
 
@@ -94,7 +94,7 @@ orb, and `UiStyle` (194) holds shared paints/colours/insets. The rendering rule 
 
 `EqDeckView` is also an accessibility host: `BandNodeProvider` exposes every band as a virtual
 `SeekBar`-style node with its frequency, current gain, the −18..+18 dB range and 0.5 dB scroll steps
-([audit P3-1](AUDIT-2026-12-04.md#p3-1)). Accessibility changes call the same listener as a drag, so
+(audit P3-1). Accessibility changes call the same listener as a drag, so
 undo, dirty-preset handling and the DSP path do not fork.
 
 ### Floating orb
@@ -142,7 +142,7 @@ on top of it without redesigning this.
 
 `EqStore` also exports the pure functions the test harness exercises: `clamp`, `firstCodePoint`,
 `resample10To15`, `resample15To10`, `to5Bands`, `apply5BandChange`, `smoothBands`,
-`limiterCeilingLabel`, `bassStyleName`, `reverbName`, and — since [audit P2-8](AUDIT-2026-12-04.md#p2-8)
+`limiterCeilingLabel`, `bassStyleName`, `reverbName`, and — since audit P2-8
 — the whole gain curve: `computeEffectiveGains`, `peakGainDb`, `autoGainCompDb`,
 `interpolateGainAt`, `resampleGains`. **These are the model for how to make DSP logic testable** — no
 Android objects, static, total (handles `null`, `NaN` and empty arrays) — see
@@ -206,9 +206,9 @@ Six private preference files, all `MODE_PRIVATE`, all excluded from backup
 
 Values are JSON blobs, not individual preference keys — one blob per concept, so a preset and its
 metadata are written atomically together. The trade-off is that every save re-serialises the whole
-collection; see [audit P0-5](AUDIT-2026-12-04.md#p0-5).
+collection; see audit P0-5.
 
-**`Settings` is copy-on-write** ([audit P2-3](AUDIT-2026-12-04.md#p2-3)). The store never exposes its
+**`Settings` is copy-on-write** (audit P2-3). The store never exposes its
 live instance: readers get a snapshot, and writes go through
 `updateSettings(SettingsChange)`, which copies, mutates and swaps the volatile reference under the
 store lock before persisting. A new field just needs a line in `copy()`, `toJson()` and `fromJson()`;
@@ -236,15 +236,15 @@ state should go through the same coalescer.
 | Work | Thread | Notes |
 |---|---|---|
 | UI, view wiring, engine configuration | Main | `applyCurrent()` runs here, from one settings snapshot |
-| Pointer-drag DSP updates | Main, coalesced to ~32 ms | [audit P0-4](AUDIT-2026-12-04.md#p0-4) |
-| `EqStore.save()` | `koker-store-writer` (single background thread) | dirty/queued handshake, [audit P0-5](AUDIT-2026-12-04.md#p0-5) |
-| Playlist sync, SAF import/export, car-rule saves | `koker-io` via `KokerWork` | one dispatcher, stopped by `EqService.onDestroy()`, [P5-4](AUDIT-2026-12-04.md#p5-4) |
-| Sleep timer ticks | Main `Handler` | deadline persisted and restored after process death, [P0-3](AUDIT-2026-12-04.md#p0-3) |
+| Pointer-drag DSP updates | Main, coalesced to ~32 ms | audit P0-4 |
+| `EqStore.save()` | `koker-store-writer` (single background thread) | dirty/queued handshake, audit P0-5 |
+| Playlist sync, SAF import/export, car-rule saves | `koker-io` via `KokerWork` | one dispatcher, stopped by `EqService.onDestroy()`, P5-4 |
+| Sleep timer ticks | Main `Handler` | deadline persisted and restored after process death, P0-3 |
 | Tone/noise generation | `KokerSoundTest` | real-time loop, deliberately not queued in `KokerWork` |
 | Measurement playback and capture | `koker-measure-out`, `koker-measure` | real-time audio; stopped on `onPause`, terminal state restored before the result is shown |
 
 Concurrency correctness rests on four mechanisms: a per-pass `Settings` snapshot for every engine
-read ([P2-3](AUDIT-2026-12-04.md#p2-3), read side), `volatile` fields for
+read (P2-3, read side), `volatile` fields for
 `YouTubePlayerView.activeRemoteBridge` and `SleepTimerManager.listener`, generation counters for
 playlist-sync cancellation, and a lock around the Bluetooth debounce state in `EqService`. The write
 side of `Settings` is still a shared mutable instance mutated in place — the remaining half of P2-3.
@@ -274,20 +274,20 @@ Do not "fix" these without understanding the cost:
    [Building](BUILDING.md). This is why the APK is small and why CI must be hand-written.
 2. **Manual configuration handling.** Both activities declare
    `configChanges="orientation|screenSize|keyboardHidden"` and re-layout themselves
-   ([audit P5-3](AUDIT-2026-12-04.md#p5-3)). Cheap for canvas work, expensive for testing.
+   (audit P5-3). Cheap for canvas work, expensive for testing.
 3. **Everything is one process.** Widgets, tile, orb, car mode and the service share memory, so
-   mutable statics are visible everywhere — which is also why [audit P2-3](AUDIT-2026-12-04.md#p2-3)
+   mutable statics are visible everywhere — which is also why audit P2-3
    matters.
 4. **Copy lives in resources.** `res/values/strings.xml` (241 entries) covers the app shell, the
    widgets, the notification channel, every dialog, Car Mode, the measurement panel, the drawer
    search hints, the panel body copy (empty states, permission prompts, calibration guide) and every
-   status message ([audit P3-4](AUDIT-2026-12-04.md#p3-4)). Only numeric pill labels, switch and
+   status message (audit P3-4). Only numeric pill labels, switch and
    field labels, data values and format fragments stay inline, so reviewing copy means reading one
    file.
 5. **Graceful degradation by swallowing.** The catch-and-ignore blocks are why the app survives
    hostile OEM audio stacks. The engine, store and sleep-timer paths now report through
    [`KokerLog`](ARCHITECTURE.md#core) — a 40-entry ring buffer the Audio Health Check can show
-   ([audit P2-1](AUDIT-2026-12-04.md#p2-1)). Add new sites to it; never delete the catches.
+   (audit P2-1). Add new sites to it; never delete the catches.
 
 ## Where to make a change
 
@@ -302,7 +302,7 @@ Do not "fix" these without understanding the cost:
 
 ## See also
 
-- [Audit](AUDIT-2026-12-04.md) — the known weaknesses of the design above, with IDs
+- Audit — the known weaknesses of the design above, with IDs
 - [Building](BUILDING.md) · [Testing](TESTING.md) · [Roadmap](ROADMAP.md)
 - [Privacy](PRIVACY.md) — what each subsystem touches at runtime
 - [Contributing](../CONTRIBUTING.md) — coding rules that apply inside these files
