@@ -192,13 +192,14 @@ rather than presenting the result as calibrated.
 
 ## State and storage
 
-Six private preference files, all `MODE_PRIVATE`, all excluded from backup
+Seven private preference files, all `MODE_PRIVATE`, all excluded from backup
 (`android:allowBackup="false"`):
 
 | File | Keys | Owner |
 |---|---|---|
 | `kokerqualizer_prefs` | `presets_json`, `bt_rules_json`, `app_rules_json`, `settings_json`, `neon_green_v1` | `EqStore` |
 | `kokerqualizer_yt_prefs` | `playlists_json`, `yt_state_json`, `yt_history_json`, `yt_queue_json` | `YouTubeStore` |
+| `kokerqualizer_local_prefs` | `folder_uri`, `last_track_uri`, `shuffle`, `repeat_one` | `LocalMusicPlayer` |
 | `koker_widget_auth_prefs` | `token` | `WidgetActionAuth` |
 | `kokerqualizer_sleep_prefs` | sleep deadline and end-of-track mode | `SleepTimerManager` |
 | `kokerqualizer_permission_prefs` | flags recording that a permission rationale was already shown | `MainPermissionController`, `CarModeActivity` |

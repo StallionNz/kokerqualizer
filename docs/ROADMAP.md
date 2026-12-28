@@ -120,7 +120,7 @@ APK's version and checksum are reproducible.
 
 | # | Item | Finding |
 |---|---|---|
-| ✅ 1 | Extract `res/values/strings.xml` — shell, widgets, channel, permissions, measurement, deck dialogs, all Car Mode copy, panel hints, panel body copy and status messages done (218 strings) | P3-4 |
+| ✅ 1 | Extract `res/values/strings.xml` — shell, widgets, channel, permissions, measurement, deck dialogs, all Car Mode copy, panel hints, panel body copy and status messages done (241 strings) | P3-4 |
 | ✅ 2 | Content descriptions and adjustable virtual views for every canvas control — descriptions, knob scroll actions and per-band deck nodes done | P3-1 |
 | ✅ 3 | 48 dp widget targets; `paddingStart`/`End`; readable mini-widget text; contrast pass | P3-2, P3-3, P3-6 |
 | ✅ 4 | Adaptive + monochrome icon, `roundIcon` | P3-5, P5-8 |
@@ -138,8 +138,9 @@ the design decisions and their limits stay traceable.
 
 | Feature | Status | Design record |
 |---|---|---|
-| **Mic Measurement Assistant** — six seconds of pink noise, microphone capture, conservative correction curve saved as a new preset | Shipped and verified in 2.0.8–2.0.14 | [Architecture](ARCHITECTURE.md#measurement-assistant) · [Privacy](PRIVACY.md#microphone--audio-capture) · [Testing](TESTING.md) |
-| **Measurement history** — last five applied measurements, each reloadable or comparable A/B against the preset that was active before measuring; rows follow preset renames and are dropped when their preset is deleted | Shipped and verified in 2.0.4–2.0.14 | [Architecture](ARCHITECTURE.md#measurement-assistant) · [Privacy](PRIVACY.md#microphone--audio-capture) · [Testing](TESTING.md) |
+| **Mic Measurement Assistant** — six seconds of pink noise, microphone capture, conservative correction curve saved as a new preset | Shipped and hardened through 2.0.18 | [Architecture](ARCHITECTURE.md#measurement-assistant) · [Privacy](PRIVACY.md#microphone--audio-capture) · [Testing](TESTING.md) |
+| **Measurement history** — last five applied measurements, each reloadable or comparable A/B against the preset that was active before measuring; rows follow preset renames and are dropped when their preset is deleted | Shipped and hardened through 2.0.18 | [Architecture](ARCHITECTURE.md#measurement-assistant) · [Privacy](PRIVACY.md#microphone--audio-capture) · [Testing](TESTING.md) |
+| **v2.0.18 Expansion & Hardening** — 5-band Parametric EQ (`PostEq`), per-output auto-profiles, use-case DSP modes, spatial controls, preset power tools/blender, full-screen visualizer & 14 styles/9 palettes, 6 OLED themes, 8 orb themes & flicks, hand-wave/shake skip, speed-sensitive Car EQ, SAF offline music player, and 110-finding full-repo hardening sweep | Shipped in 2.0.18 (`versionCode` 72) | [CHANGELOG](../CHANGELOG.md) · [Architecture](ARCHITECTURE.md) · [Testing](TESTING.md) |
 
 Known limits, stated in the UI as well: a single microphone cannot separate speaker, room and its own
 response; the absolute level is unknown, so only the shape of the curve is used; mono capture hides
@@ -149,8 +150,7 @@ neither of which fits the zero-dependency constraint today.
 
 ## Housekeeping done in the 2026-12-04 documentation pass
 
-- `SECURITY.md` version table corrected from 1.5.x to the current line
-  (P4-4).
+- `SECURITY.md` version table updated to `2.0.x` (P4-4).
 - This documentation set created: audit,
   [architecture](ARCHITECTURE.md), [building](BUILDING.md), [testing](TESTING.md),
   [privacy](PRIVACY.md), [roadmap](ROADMAP.md), [docs index](README.md), and

@@ -1,8 +1,8 @@
 # Security Policy
 
 This is the security policy for Kokerqualizer. The complete data inventory — what is stored, what is
-captured, what leaves the device — lives in **[docs/PRIVACY.md](docs/PRIVACY.md)**. Known weaknesses in
-the current implementation are tracked in the repository audit.
+captured, what leaves the device — lives in **[docs/PRIVACY.md](docs/PRIVACY.md)**. Internal audit
+records are kept locally and excluded from GitHub.
 
 ## Reporting a Vulnerability
 
@@ -33,10 +33,18 @@ believe the description is inaccurate:
 - **Widget receivers are exported** (the launcher requires it) and are authenticated with a private
   random token — see `WidgetActionAuth.java`.
 - **`BluetoothAndBootReceiver` is exported** so the platform can deliver `BOOT_COMPLETED` and the
-  Bluetooth ACL/A2DP broadcasts. It declares *only* those protected actions. Audio-effect session
-  open/close is registered at runtime by `EqService`, and that receiver has to stay exported so
-  music apps can reach it. A session id is applied only when the platform reports that playback;
-  a broadcast any app can forge is ignored (audit P1-1).
+  Bluetooth ACL/A2DP broadcasts. It declares *only* those protected actions. On Android 15+
+  (`targetSdk=36`), `BOOT_COMPLETED` skips starting a `mediaPlayback` foreground service and refreshes
+  widget/tile state cleanly instead. Audio-effect session open/close is registered at runtime by
+  `EqService`, and that receiver has to stay exported so music apps can reach it. Open and close
+  broadcasts are gated by `AudioSessionGate` (including API 28–30 legacy close verification);
+  `VOLUME_CHANGED_ACTION` is registered on a separate `RECEIVER_NOT_EXPORTED` receiver.
+- **In-app YouTube `KokerYT` JS bridge** requires both a top-level YouTube document origin and a
+  per-instance random token injected only into the main frame. External `intent:` navigations strip
+  explicit components, selectors, packages, grant flags, and arbitrary extras (allowing safe
+  `http`/`https` `ACTION_VIEW` targets only).
+- **Offline Local Music** uses Android's Storage Access Framework (`ACTION_OPEN_DOCUMENT_TREE`) with
+  zero broad storage permissions.
 
 ## Privacy & Local-Only Design
 

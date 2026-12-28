@@ -4,7 +4,7 @@ Kokerqualizer is a local audio tool. It has no backend, no account, no analytics
 identifier. This page states exactly what is touched, so the claim is checkable against the source
 rather than taken on trust.
 
-Related: [Security policy](../SECURITY.md) · [Architecture](ARCHITECTURE.md) · Audit · [README permissions](../README.md#permissions-explained)
+Related: [Security policy](../SECURITY.md) · [Architecture](ARCHITECTURE.md) · [README permissions](../README.md#permissions-explained)
 
 ## Summary
 
@@ -111,8 +111,8 @@ every page load, after audit P1-4.
 | Proximity sensor | Hand-wave track skip & cover-and-hold play/pause | Yes — off by default, no permission needed |
 | Accelerometer | Shake phone to skip to next track | Yes — off by default, no permission needed |
 
-Location is the one worth calling out: it is used for speed only (GPS Highway Boost and Speed-sensitive EQ), never stored, never sent anywhere,
-and only while Car Mode is open ([`CarExtrasHelper`](../java/com/buddyapps/kokerqualizer/CarExtrasHelper.java)).
+Location is the one worth calling out: it is used for speed only (GPS Highway Boost at `>= 70 km/h` and Speed-sensitive EQ across `30–110 km/h`), requires Precise Location (`ACCESS_FINE_LOCATION`) on Android 12+, is never stored or sent anywhere,
+and only runs while Car Mode is open ([`CarExtrasHelper`](../java/com/buddyapps/kokerqualizer/CarExtrasHelper.java)).
 
 The hand-wave and shake gestures read only local proximity/accelerometer events while Kokerqualizer
 or Car Mode is on screen; no sensor data is stored or sent.
@@ -122,8 +122,7 @@ or Car Mode is on screen; no sensor data is stored or sent.
 - **JSON backup / share** writes presets to a file you pick (typically `Downloads/Kokerqualizer/`) or
   hands them to another app via the share sheet. That file leaves the app's sandbox and is no longer
   protected by `MODE_PRIVATE` — treat it as public once exported.
-- **Share codes** (`KOKER1:…`) encode a preset into a string. Anyone you send it to gets the preset;
-  nothing else travels with it.
+- **Share codes** (`KOKER1:…` / `KOKER2:…`) encode a preset (including 15-band and parametric EQ settings) into a string. Anyone you send it to gets the preset; nothing else travels with it.
 
 ## Children and sensitive data
 

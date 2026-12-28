@@ -17,30 +17,31 @@ for baseline upgrade notes.
 
 - **Audio DSP Engine (`DynamicsProcessing`)**
   - Switchable **5-band / 10-band / 15-band Pro** EQ with **ISO** (`31 Hz – 16 kHz`), **Car Sub** (`25/45/80 Hz...`), and **15-band 2/3-octave studio** layouts
-  - **±18 dB** gain range with **Smart Auto-Gain**, **Volume-Aware Auto-Loudness**, and **Anti-Clipping Limiter**
+  - **5-Band Surgical Parametric EQ** (`20 Hz – 18 kHz`, `-15..+15 dB`, `Q 0.4–8.0`) driven by a dedicated 11-band dynamic **`PostEq`** stage so narrow bells and notches act accurately between fixed `PreEq` centers
+  - **±18 dB** gain range with **Smart Auto-Gain**, **Volume-Aware Auto-Loudness**, **Anti-Clipping Limiter** (`-0.1` / `-1.0` / `-3.0 dB` ceilings), **Door-Rattle High-Pass Crossover** (`Off` / `30–120 Hz`), and **Sub-Bass Harmonic Exciter**
   - True **3-band Multiband Compressor (`Punch MBC`)** (Low / Mid / High) with automatic two-tier HAL fallback
-  - **Bass Boost** with per-preset character (**Tight**, **Deep**, **Boomy**), **Preamp**, **3D Virtualizer**, **L/R Stereo Balance**, **Acoustic Space Reverb** (`Studio`, `Club`, `Hall`, `Cabin`), **Center Stereo Image** mode (single speaker / earbud), and instant **A/B Flat** compare
-  - **Dual Audio Hook Mode** (active media sessions + global output mix fallback)
-- **AMOLED Neon Green Deck & Custom Canvas Controls**
-  - Electric **Neon Shocking Green (`#39FF14`)** default theme with customizable per-preset neon glow colors
-  - Switchable **Vertical Sliders** and **Draggable Smooth Spline Curve**, **Smooth Brush** swipe painting, **double-tap to zero**, **long-press 0.1 dB fine tuning**, **2D X/Y Sound Morph Pad**, **Preset Lock**, **Undo/Redo**, **Restore Factory Presets**, and smoothly animated preset transitions
+  - **Bass Boost** with per-preset character (**Tight**, **Deep**, **Boomy**), **Preamp**, **3D Virtualizer**, **Adjustable Headphone Crossfeed**, **3D Stereo Stage Width**, **Vocal Center Focus**, **L/R Stereo Balance**, **Acoustic Space Reverb** (`Studio`, `Club`, `Hall`, `Cabin`), **Center Stereo Image** mode, **One-Tap Use-Case DSP Modes** (`Podcast`, `Movie`, `Gaming`, `Whisper`), and **A/B/C** compare (`Active A` / `Flat` / `Slot B`)
+  - **Dual Audio Hook Mode** (observed active media sessions + global output mix fallback, with API 28–36 session-spoofing protection)
+- **OLED Themes, Deck & Custom Canvas Controls**
+  - **6 OLED App Themes** (**AMOLED Neon**, **Pure OLED**, **Night Red**, **Studio Amber**, **Cyber Cyan**, **Pure Mono**) with optional **Theme Accent Lock**, customizable deck card order, and WCAG AA (`>=4.5:1`) muted-text contrast across all themes
+  - Switchable **Vertical Sliders** and **Draggable Smooth Spline Curve**, **Smooth Brush** swipe painting, **double-tap to zero**, **long-press 0.1 dB fine tuning**, **2D X/Y Sound Morph Pad**, **Preset Lock**, **Undo/Redo**, **Smart Sort / `#Tag` Filter / Preset Blender**, **Restore Factory Presets**, and smoothly animated preset transitions
   - **Guided 7-Step Speaker & Car Calibration Wizard** that plays stepped tones and auto-builds a compensated preset
-  - **Mic Measurement Assistant** that plays six seconds of pink noise, listens with the microphone, and suggests a conservative per-band correction as a new preset (cut-only by default; speaker, room and microphone are mixed in the result, so it is a starting point rather than a calibrated measurement)
+  - **Mic Measurement Assistant** that plays six seconds of pink noise, listens with the microphone (preferring `UNPROCESSED` with 48 kHz fallback), integrates 1/3-octave fractional-bin band power, and suggests a conservative per-band correction as a new preset (cut-only by default; speaker, room and microphone are mixed in the result, so it is a starting point rather than a calibrated measurement)
   - **Measurement history** that keeps the last five applied measurements and lets you reload one or compare it A/B against the preset that was active before measuring, following the preset's current name and dropping rows whose preset was deleted
-  - Live **Spectrum Bars**, **Oscilloscope Wave**, and **Stereo L/R VU Meter + Clip LED** visualizer with **bass-reactive card glow**
-  - Symmetrical 2×3 **Retro Hi-Fi Rotary Knob Rack** with subtle haptic feedback
+  - **14 Visualizer Styles + `∞ Infinite` Procedural Remix**, **9 Color Palettes**, glow & particle density controls, bass-reactive card glow, **Low-Power Visuals** screen-off pause, and a dedicated **Full-Screen Visualizer & Now-Playing Mode**
+  - Symmetrical 2×3 **Retro Hi-Fi Rotary Knob Rack** with subtle haptic feedback and full TalkBack/Explore-by-Touch support
 - **Floating 3D Orb Companion**
-  - System-wide floating 3D crystal glass orb with depth-of-field bokeh stardust that forms a pulsating glowing **K**, snaps to screen edges, sleeps when the screen is off, and pops open a floating AMOLED control card over any app
-- **Adaptive Car Mode & Device Automation**
-  - Adaptive portrait & landscape dash with giant pinned preset tiles, **🛣 Highway Boost (+3 dB)**, toggleable live visualizer backdrop, keep-screen-on, and native `MediaSession` Now Playing + song skip controls
-  - Per-Bluetooth-device **Auto-Start**, assigned preset, optional **connect media volume**, and auto-launch Car Mode
-  - **Wired & USB-C headphone/DAC** auto-switching + automatic return to your **Phone Speaker** preset on disconnect
-  - Quick Settings Tile, interactive persistent notification, and Home Screen widget
-- **In-App YouTube Playlists & Calibration Tools**
-  - Multi-playlist live YouTube sync on startup & every 15 minutes, built-in player with auto-fallback for embed-restricted tracks, persistent Google sign-in cookies, and Car Mode sync
-  - Built-in **Sound Test Suite** (20 Hz – 20 kHz sine tones, quick sub buttons, auto sub/full sweeps, Pink noise, and L/R speaker check)
-  - One-tap **Audio Health Check** for DSP, permissions, battery keepalive, and Samsung Dolby/SoundAlive settings
-  - **JSON Preset Backup, Restore & Android Share**
+  - System-wide floating 3D crystal glass orb with **8 Glow Themes**, customizable **flick & long-press gestures**, edge snap, automatic screen-off sleep, predictive-back dismissal on Android 16, and a floating AMOLED control card over any app
+- **Adaptive Car Mode, Gestures & Device Automation**
+  - Adaptive portrait & landscape dash with giant pinned preset tiles, **🛣 Highway Boost**, **GPS Speed-Sensitive EQ** (`30–110 km/h`, requires Precise Location), toggleable live visualizer backdrop, keep-screen-on, **Hand-Wave** (proximity) and **Shake** (accelerometer) track-skip gestures, and native `MediaSession` Now Playing + song skip controls
+  - **Per-Output Smart Auto-Profiles** for **Phone Speaker**, **Wired 3.5mm**, **USB-C DAC**, and **Bluetooth** (using active routed-device detection + one-tap **Bind Preset** deck bar), plus per-Bluetooth-device **Auto-Start**, connect volume, and Car Mode launch
+  - Quick Settings Tile (showing live engine status), interactive persistent notification, and 4×2 + 1×1 Home Screen widgets
+- **In-App YouTube Playlists, Offline Music & Calibration Tools**
+  - Multi-playlist live YouTube sync (continuation pages, local `🔖 Save` merge, startup & 15-minute refresh), built-in player with renderer-crash recovery (`onRenderProcessGone`), top-frame `KokerYT` origin token, embed-restriction fallback, persistent Google sign-in cookies, and Car Mode sync
+  - **Offline Local Music Folder Player** via Storage Access Framework (`ACTION_OPEN_DOCUMENT_TREE`, zero storage permissions) supporting MP3, FLAC, WAV, M4A, AAC, OGG, and OPUS (API 29+) with search, shuffle, repeat, and Sleep Timer track-end support
+  - Built-in **Sound Test Suite** (20 Hz – 20 kHz sine tones, quick sub buttons, auto sub/full sweeps, Pink noise, and L/R speaker check) with transient audio-focus pause/resume
+  - One-tap **Audio Health Check** for DSP hook/session, live capture, sync status, permissions, battery keepalive, `PLAY_AUDIO` app-op, and recoverable error log
+  - **JSON Backup, Dry-Run Validate, Import Diff Preview, Restore & `KOKER1:`/`KOKER2:` Share Codes**
 
 ## Installation (Standalone APK)
 
@@ -62,7 +63,7 @@ for baseline upgrade notes.
 | `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Keeps DSP processing active reliably in the background |
 | `INTERNET` | Syncs and plays user-added YouTube playlists inside the app |
 | `RECEIVE_BOOT_COMPLETED` / `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Optional start-on-boot and background keepalive |
-| `ACCESS_COARSE_LOCATION` / `ACCESS_FINE_LOCATION` *(optional)* | Car Mode GPS speed pill and speed-linked highway boost only; never stored or sent |
+| `ACCESS_COARSE_LOCATION` / `ACCESS_FINE_LOCATION` *(optional)* | Car Mode GPS speed pill, Highway Boost (`>= 70 km/h`), and Speed-Sensitive EQ (`30–110 km/h`, requires Precise Location); never stored or sent |
 
 Each permission is optional unless marked otherwise, and decline paths are documented in
 [docs/PRIVACY.md](docs/PRIVACY.md#everything-else-the-app-can-see-and-why). The list above is exactly
@@ -116,7 +117,7 @@ notes align with the current codebase.
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Module map, state ownership, intent contract, threading model, where to change what |
 | [docs/BUILDING.md](docs/BUILDING.md) | Toolchain, manual compile/dex/sign pipeline, release steps, troubleshooting |
-| [docs/RELEASE-2.0.3.md](docs/RELEASE-2.0.3.md) | What this build changes, install/upgrade steps, known limitations |
+| [docs/RELEASE-2.0.3.md](docs/RELEASE-2.0.3.md) | Historical 2.0.3 baseline release notes and upgrade guidance |
 | [docs/TESTING.md](docs/TESTING.md) | What the harness covers, how to run it, what is untested, manual test matrix |
 | [docs/PRIVACY.md](docs/PRIVACY.md) | Exactly what is stored, captured and sent — and what can be turned off |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Milestones derived from the internal audits — all complete |

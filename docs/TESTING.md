@@ -79,7 +79,7 @@ plain JVM.
 | Band editing | `apply5BandChange` keeps 10- and 15-band arrays consistent |
 | Preset copying | `EqPreset.copy()` normalises to 10 bands, derives 15, leaves the source untouched |
 | Labels | `limiterCeilingLabel`, `bassStyleName`, `reverbName` — including unknown-index fallback |
-| Share codes | `KOKER1:` encode/decode round-trip |
+| Share codes | `KOKER1:` / `KOKER2:` encode/decode round-trip (incl. 15-band, parametric EQ, spatial, crossover, and sub exciter) |
 | Catalog | `AutoEqCatalog` profile caching |
 | YouTube parsing | playlist URL parsing across both known page schemas, and the player host allowlist (document hosts versus sign-in, media and rejected Google hosts) |
 | Session broadcasts | `AudioSessionGate` accepts an observed playback, delays a session the platform did not list, and rejects an unknown open that names no package |
@@ -89,6 +89,7 @@ plain JVM.
 | Band mapping | `interpolateGainAt` / `resampleGains` — log-axis midpoint, endpoint clamping, monotonicity, empty and null layouts (P2-7) |
 | Measurement DSP | Impulse FFT flatness, tone peak bin, Hann normalisation, zero-padding, band response, normalisation, dip → boost, cut-only, trust window, deadband, ±6 dB cap, 6 dB boost budget, quality flags, log-axis gain mapping ([architecture](ARCHITECTURE.md#measurement-assistant)) |
 | Backup dry-run validation | `EqStore.validateBackupJson` — full v4 envelope, Downloads privacy backup (no `btRules`), single-preset and legacy bare `bands10` envelopes, empty/oversized (>2 MB), truncated/non-object/trailing JSON, foreign `app`, invalid/future `formatVersion`, wrong-type inner arrays/objects, and warnings for duplicate preset IDs, missing `activePresetId` and unknown fields |
+| v2.0.18 regression suite (51 cases, 440 assertions) | `1/f` pink-noise flatness, pre-smoothing untrusted-band masking, crossover & solo ordering after additive boosts, `blendPresets` 100% B discrete DSP, API 28–30 `AudioSessionGate.onClose(-1, ...)` gating, and WCAG AA `>=4.5:1` muted-text contrast across all 6 OLED themes |
 
 That list is the project's real safety net: it is why a preset cannot corrupt itself through a bad
 slider value, and why the curve a 5-band HAL receives is the same shape the deck draws.
