@@ -55,12 +55,8 @@ jobs:
             -classpath "$SDK_ROOT/platforms/android-$COMPILE_SDK/android.jar" \
             -d build/lint $(find java build/gen -name '*.java' | sort)
 
-      - name: Android Lint (NewApi guard, minSdk 28)
-        run: |
-          set -euo pipefail
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
-          LINT="$SDK_ROOT/cmdline-tools/latest/bin/lint"
-          if [ -x "$LINT" ]; then "$LINT" --exitcode --nolines --project . || true; else echo "lint binary absent, NewApi checked by javac -Werror step"; fi
+      - name: Android Lint (NewApi guard, minSdk 28, blocking)
+        run: bash ./tools/lint.sh
 
       - name: Verify README support matrix
         run: bash ./tools/readme-versions.sh --check
