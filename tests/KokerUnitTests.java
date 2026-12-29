@@ -385,6 +385,12 @@ public class KokerUnitTests {
         checkClose("gain budget NaN safe", EqStore.gainBudgetTrimDb(Float.NaN, 12f, 0f), 0f, 0.0001f);
         checkClose("NaN peak means no trim", EqStore.autoGainCompDb(Float.NaN), 0f, 0.0001f);
         checkClose("Infinity peak means no trim", EqStore.autoGainCompDb(Float.POSITIVE_INFINITY), 0f, 0.0001f);
+        // EqMath extraction (batch 4): delegates and direct calls must agree.
+        checkClose("EqMath clamp NaN to in-range zero", EqMath.clamp(Float.NaN, -18f, 18f), 0f, 0.0001f);
+        checkClose("EqMath peak ignores NaN", EqMath.peakGainDb(new float[]{1f, Float.NaN, 4f}), 4f, 0.0001f);
+        checkClose("EqMath budget matches delegate", EqMath.gainBudgetTrimDb(18f, 12f, 2.8f),
+                EqStore.gainBudgetTrimDb(18f, 12f, 2.8f), 0.0001f);
+        checkClose("EqMath log2Hz NaN propagates", Float.isNaN(EqMath.log2Hz(Float.NaN)) ? 1f : 0f, 1f, 0.0001f);
     }
 
     // 11. Fallback band mapping (audit P2-7)
@@ -1713,7 +1719,7 @@ public class KokerUnitTests {
                 panel.contains("Show 5-Band Parametric EQ card on Deck")
                         && panel.contains("Show Output Auto-Bind bar on Deck")
                         && panel.contains("Show One-Tap Use-Case DSP Mode bar on Deck")
-                        && panel.contains("Show Headphone Crossfeed & 3D Stereo Stage sliders")
+                        && panel.contains("Show crossfeed / stereo width / vocal contour sliders (EQ contours)")
                         && panel.contains("Show Preset Power Tools (Sort, Tags & Blend)")
                         && panel.contains("Per-Output Smart Auto-Profiles")
                         && panel.contains("Preset when USB-C DAC plugs in:"));

@@ -4,6 +4,13 @@ All notable changes to **Kokerqualizer** are documented in this file.
 
 ## [Unreleased]
 
+### Audit batch 4 (2026-12-29)
+- EqStore split (safe part): pure DSP curve math (clamp, peak, gain budget, auto-gain trim, log-frequency interpolation/resampling) extracted to `EqMath`; EqStore delegates keep the public API. Direct EqMath unit tests added.
+- RTL: `supportsRtl=true`; asymmetric paddings converted to start/end-relative (rest were already symmetric or relative).
+- i18n: spatial contour labels moved to string resources with plurals; Afrikaans (`values-af`) translations for permission, dialog and spatial strings. Untranslated strings fall back to English.
+- Honest naming: crossfeed / stereo width / vocal sliders renamed to EQ contours (width: EQ + virtualizer) — the global effect session cannot do true L/R crossfeed or mid/side. Preference keys unchanged, so saved presets load as before. Mono was already labelled "Center".
+- Emulator smoke test script (`tools/emulator-smoke.sh`) + CI wiring doc; light-theme decision prep doc (not implemented, awaiting pick).
+
 ### Audit batch 3 (2026-12-29)
 - Gain budget caps peak+preamp+MBC makeup stack at +12 dB; limiter post-gain removed (audible: extreme presets quieter, ceiling honest).
 - Fallback Equalizer folds preamp/trim/budget into bands, disables BassBoost/Virtualizer/Reverb (no limiter), status shows limited.

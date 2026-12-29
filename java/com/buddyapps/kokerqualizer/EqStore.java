@@ -2379,35 +2379,19 @@ public class EqStore {
     }
 
     /** Highest band gain in a curve; the auto-gain stage keys off this. */
-    public static float peakGainDb(float[] gains) {
-        if (gains == null) return 0f;
-        float peak = 0f;
-        for (float g : gains) {
-            if (Float.isNaN(g) || Float.isInfinite(g)) continue;
-            if (g > peak) peak = g;
-        }
-        return peak;
-    }
+    public static float peakGainDb(float[] gains) { return EqMath.peakGainDb(gains); }
 
     /**
      * Output trim that keeps a boosted curve from clipping the limiter (audit P2-8).
      * 0 dB below +1.5 dB of peak boost, then 0.55 dB of cut per dB of excess, capped at 12 dB.
      */
     /** Batch 3 gain budget: cap peak band + preamp/highway/speed + MBC makeup stack. */
-    public static final float GAIN_BUDGET_DB = 12.0f;
+    public static final float GAIN_BUDGET_DB = EqMath.GAIN_BUDGET_DB;
     public static float gainBudgetTrimDb(float peakBoostDb, float baseGainDb, float makeupDb) {
-        if (Float.isNaN(peakBoostDb) || Float.isInfinite(peakBoostDb)
-                || Float.isNaN(baseGainDb) || Float.isInfinite(baseGainDb)
-                || Float.isNaN(makeupDb) || Float.isInfinite(makeupDb)) return 0f;
-        float stack = Math.max(0f, peakBoostDb) + Math.max(0f, baseGainDb) + Math.max(0f, makeupDb);
-        return stack <= GAIN_BUDGET_DB ? 0f : -(stack - GAIN_BUDGET_DB);
+        return EqMath.gainBudgetTrimDb(peakBoostDb, baseGainDb, makeupDb);
     }
 
-    public static float autoGainCompDb(float peakBoostDb) {
-        if (Float.isNaN(peakBoostDb) || Float.isInfinite(peakBoostDb)) return 0f;
-        if (peakBoostDb <= 1.5f) return 0f;
-        return -Math.min(12.0f, (peakBoostDb - 1.5f) * 0.55f);
-    }
+    public static float autoGainCompDb(float peakBoostDb) { return EqMath.autoGainCompDb(peakBoostDb); }
 
     /**
      * Gain of a curve at an arbitrary frequency, linearly interpolated on a log2 axis
@@ -2415,54 +2399,11 @@ public class EqStore {
      * HAL instead of the stair-steps nearest-neighbour mapping used to produce.
      */
     public static float interpolateGainAt(float[] gains, float[] centersHz, float targetHz) {
-        if (gains == null || centersHz == null) return 0f;
-        int n = Math.min(gains.length, centersHz.length);
-        if (n <= 0) return 0f;
-        if (n == 1) return clamp(gains[0], -MAX_GAIN_DB, MAX_GAIN_DB);
-
-        float t = log2Hz(targetHz);
-        float lo = log2Hz(centersHz[0]);
-        float hi = log2Hz(centersHz[n - 1]);
-        if (t != t) return 0f; // NaN target
-        if (t <= lo) return clamp(gains[0], -MAX_GAIN_DB, MAX_GAIN_DB);
-        if (t >= hi) return clamp(gains[n - 1], -MAX_GAIN_DB, MAX_GAIN_DB);
-
-        for (int i = 1; i < n; i++) {
-            float b = log2Hz(centersHz[i]);
-            if (t <= b) {
-                float a = log2Hz(centersHz[i - 1]);
-                float span = b - a;
-                float f = span > 1e-4f ? (t - a) / span : 0f;
-                float v = gains[i - 1] + (gains[i] - gains[i - 1]) * clamp(f, 0f, 1f);
-                return clamp(v, -MAX_GAIN_DB, MAX_GAIN_DB);
-            }
-        }
-        return clamp(gains[n - 1], -MAX_GAIN_DB, MAX_GAIN_DB);
+        return EqMath.interpolateGainAt(gains, centersHz, targetHz, MAX_GAIN_DB);
     }
 
-    /**
-     * Resample a curve onto a device band layout, interpolating on a log2 axis.
-     * Used by the {@code Equalizer} fallback when the HAL exposes a band count the preset
-     * was not authored for (audit P2-7).
-     */
     public static float[] resampleGains(float[] gains, float[] sourceCentersHz, int[] targetCentersHz) {
-        if (targetCentersHz == null || targetCentersHz.length == 0) return new float[0];
-        float[] out = new float[targetCentersHz.length];
-        for (int i = 0; i < targetCentersHz.length; i++) {
-            out[i] = interpolateGainAt(gains, sourceCentersHz, targetCentersHz[i]);
-        }
-        return out;
-    }
-
-    /**
-     * log2 of a frequency in Hz, with a 1 Hz floor so 0 and negatives cannot blow up.
-     * NaN is propagated rather than floored, so callers can reject a bad band layout instead of
-     * silently treating it as 1 Hz.
-     */
-    private static float log2Hz(float hz) {
-        if (Float.isNaN(hz)) return Float.NaN;
-        if (Float.isInfinite(hz)) return hz > 0f ? Float.POSITIVE_INFINITY : 0f;
-        return (float) (Math.log(Math.max(1f, hz)) / Math.log(2.0));
+        return EqMath.resampleGains(gains, sourceCentersHz, targetCentersHz, MAX_GAIN_DB);
     }
 
     /** Keep a preset's band arrays at 10 and 15 entries so DSP and undo never crash. */
@@ -2498,10 +2439,7 @@ public class EqStore {
         return (v.isEmpty() || "null".equals(v)) ? fallback : v;
     }
 
-    public static float clamp(float v, float min, float max) {
-        if (Float.isNaN(v) || Float.isInfinite(v)) return Math.max(min, Math.min(max, 0f));
-        return Math.max(min, Math.min(max, v));
-    }
+    public static float clamp(float v, float min, float max) { return EqMath.clamp(v, min, max); }
 
     public static String bassStyleName(int style) {
         switch (style) {

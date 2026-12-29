@@ -45,7 +45,7 @@ final class DeckQuickBarsController {
         outputBar = new LinearLayout(ctx);
         outputBar.setOrientation(LinearLayout.HORIZONTAL);
         outputBar.setGravity(Gravity.CENTER_VERTICAL);
-        outputBar.setPadding(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 7), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 7));
+        outputBar.setPaddingRelative(UiStyle.dp(ctx, 12), UiStyle.dp(ctx, 7), UiStyle.dp(ctx, 10), UiStyle.dp(ctx, 7));
         outputBar.setBackground(UiStyle.roundRect(UiStyle.SURFACE_CARD, UiStyle.BORDER_SUBTLE, UiStyle.dp(ctx, 1), UiStyle.dp(ctx, 14)));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);

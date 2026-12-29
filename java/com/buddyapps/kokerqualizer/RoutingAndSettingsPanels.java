@@ -856,7 +856,7 @@ class RoutingAndSettingsPanels {
             store.updateSettings(st -> st.showCrossoverControls = val);
             host.onStateMutated();
         });
-        DrawerPanels.addSettingSwitch(ctx, themeCard, "Show Headphone Crossfeed & 3D Stereo Stage sliders", s.showSpatialControls, val -> {
+        DrawerPanels.addSettingSwitch(ctx, themeCard, "Show crossfeed / stereo width / vocal contour sliders (EQ contours)", s.showSpatialControls, val -> {
             store.updateSettings(st -> st.showSpatialControls = val);
             host.onStateMutated();
         });

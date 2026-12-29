@@ -341,14 +341,14 @@ class MainKnobRackController {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         spLp.topMargin = UiStyle.dp(ctx, 8);
 
-        xfeedValLbl = makeSpatialLabel("🎧 Headphone Crossfeed: Off");
+        xfeedValLbl = makeSpatialLabel(ctx.getString(R.string.spatial_crossfeed_off));
         spatialBox.addView(xfeedValLbl);
-        xfeedSeek = makeSpatialSeek(100, xfeedValLbl, "Headphone Crossfeed: Off", progress -> {
+        xfeedSeek = makeSpatialSeek(100, xfeedValLbl, ctx.getString(R.string.spatial_crossfeed_off), progress -> {
             EqStore.EqPreset p = store.getActivePreset();
             if (p == null) return;
             p.crossfeedAmount = progress;
             p.crossfeed = progress > 0;
-            String lbl = progress > 0 ? ("🎧 Headphone Crossfeed: " + progress + "%") : "🎧 Headphone Crossfeed: Off";
+            String lbl = progress > 0 ? ctx.getString(R.string.spatial_crossfeed_pct, progress) : ctx.getString(R.string.spatial_crossfeed_off);
             xfeedValLbl.setText(lbl);
             xfeedSeek.setContentDescription(lbl);
         }, () -> {
@@ -357,9 +357,9 @@ class MainKnobRackController {
         });
         spatialBox.addView(xfeedSeek);
 
-        widthValLbl = makeSpatialLabel("🌌 3D Stereo Stage Width: 50% (Natural)");
+        widthValLbl = makeSpatialLabel(ctx.getString(R.string.spatial_width_natural));
         spatialBox.addView(widthValLbl);
-        widthSeek = makeSpatialSeek(100, widthValLbl, "3D Stereo Stage Width: 50% (Natural)", progress -> {
+        widthSeek = makeSpatialSeek(100, widthValLbl, ctx.getString(R.string.spatial_width_natural), progress -> {
             EqStore.EqPreset p = store.getActivePreset();
             if (p == null) return;
             p.stereoWidth = progress;
@@ -372,14 +372,14 @@ class MainKnobRackController {
         });
         spatialBox.addView(widthSeek);
 
-        vocalValLbl = makeSpatialLabel("🎤 Vocal Center Focus: 0%");
+        vocalValLbl = makeSpatialLabel(ctx.getString(R.string.spatial_vocal_zero));
         spatialBox.addView(vocalValLbl);
-        vocalSeek = makeSpatialSeek(100, vocalValLbl, "Vocal Center Focus: 0%", progress -> {
+        vocalSeek = makeSpatialSeek(100, vocalValLbl, ctx.getString(R.string.spatial_vocal_zero), progress -> {
             EqStore.EqPreset p = store.getActivePreset();
             if (p == null) return;
             int vf = progress - 50;
             p.vocalFocus = vf;
-            String lbl = String.format(Locale.US, "🎤 Vocal Center Focus: %+d%%", vf);
+            String lbl = ctx.getString(R.string.spatial_vocal_pct, vf);
             vocalValLbl.setText(lbl);
             vocalSeek.setContentDescription(lbl);
         }, () -> {
@@ -586,9 +586,9 @@ class MainKnobRackController {
             xfeedValLbl.setTextColor(UiStyle.TEXT_SECONDARY);
             widthValLbl.setTextColor(UiStyle.TEXT_SECONDARY);
             vocalValLbl.setTextColor(UiStyle.TEXT_SECONDARY);
-            String cfTxt = cfPct > 0 ? ("🎧 Headphone Crossfeed: " + cfPct + "%") : "🎧 Headphone Crossfeed: Off";
+            String cfTxt = cfPct > 0 ? ctx.getString(R.string.spatial_crossfeed_pct, cfPct) : ctx.getString(R.string.spatial_crossfeed_off);
             String wdTxt = formatWidthLabel(wdPct);
-            String vfTxt = String.format(Locale.US, "🎤 Vocal Center Focus: %+d%%", vfPct);
+            String vfTxt = ctx.getString(R.string.spatial_vocal_pct, vfPct);
             xfeedValLbl.setText(cfTxt);
             widthValLbl.setText(wdTxt);
             vocalValLbl.setText(vfTxt);
@@ -676,10 +676,10 @@ class MainKnobRackController {
         return tv;
     }
 
-    private static String formatWidthLabel(int pct) {
-        if (pct == 50) return "🌌 3D Stereo Stage Width: 50% (Natural)";
-        if (pct < 50) return "🌌 3D Stereo Stage Width: " + pct + "% (Focused)";
-        return "🌌 3D Stereo Stage Width: " + pct + "% (Wide 3D)";
+    private String formatWidthLabel(int pct) {
+        if (pct == 50) return ctx.getString(R.string.spatial_width_natural);
+        if (pct < 50) return ctx.getString(R.string.spatial_width_focused, pct);
+        return ctx.getString(R.string.spatial_width_wide, pct);
     }
 
     private SeekBar makeSpatialSeek(int max, TextView labelView, String initialDesc,

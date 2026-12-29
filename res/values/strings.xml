@@ -262,4 +262,18 @@
     <string name="widget_mini_on">ON</string>
     <string name="widget_mini_off">OFF</string>
     <string name="widget_mini_letter">K</string>
+    <!-- Spatial contours: honest naming (audit batch 4). These are EQ contours
+         (plus Virtualizer for width), not true L/R crossfeed or mid/side processing,
+         which the global audio-effect session cannot do. Pref keys unchanged. -->
+    <string name="spatial_crossfeed_off">🎧 Crossfeed contour (EQ warmth): Off</string>
+    <string name="spatial_crossfeed_pct">🎧 Crossfeed contour (EQ warmth): %1$d%%</string>
+    <string name="spatial_width_natural">🌌 Stereo width contour (EQ + virtualizer): 50% (Natural)</string>
+    <string name="spatial_width_focused">🌌 Stereo width contour (EQ + virtualizer): %1$d%% (Focused)</string>
+    <string name="spatial_width_wide">🌌 Stereo width contour (EQ + virtualizer): %1$d%% (Wide)</string>
+    <string name="spatial_vocal_pct">🎤 Vocal presence contour (EQ): %1$+d%%</string>
+    <string name="spatial_vocal_zero">🎤 Vocal presence contour (EQ): 0%</string>
+    <plurals name="yt_track_count">
+        <item quantity="one">%1$d track</item>
+        <item quantity="other">%1$d tracks</item>
+    </plurals>
 </resources>
