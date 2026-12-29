@@ -20,7 +20,8 @@ import java.util.regex.Pattern;
  * <pre>
  *   mkdir -p out/test &amp;&amp; javac --release 8 -Xlint:all \
  *     -classpath "$HOME/android-sdk/platforms/android-36/android.jar" -d out/test \
- *     java/com/buddyapps/kokerqualizer/EqStore.java \
+ *     java/com/buddyapps/kokerqualizer/EqMath.java \
+            java/com/buddyapps/kokerqualizer/EqStore.java \
  *     java/com/buddyapps/kokerqualizer/KokerLog.java \
  *     java/com/buddyapps/kokerqualizer/AutoEqCatalog.java \
  *     java/com/buddyapps/kokerqualizer/MeasurementAnalyzer.java \

@@ -15,7 +15,7 @@
     <string name="perm_notif_why">Die deurlopende kennisgewing huisves die EQ-omleiding en vorige/volgende beheer, en hou die klank-enjin sigbaar terwyl dit loop.</string>
     <string name="perm_notif_without">Agtergrond-beheer is nie beskikbaar nie. Die gelykmaker loop steeds.</string>
     <string name="perm_loc_title">Ligging-toegang</string>
-    <string name="perm_loc_why">Motor-modus wys 'n GPS-spoedpil, kan die hoofweg-versterking bo 70 km/h verhoog, en kan spoed-sensitiewe EQ van 30–110 km/h skaal. Ligging word net gelees terwyl Motor-modus oop is en word nooit gestoor of gestuur nie.</string>
+    <string name="perm_loc_why">Motor-modus wys \'n GPS-spoedpil, kan die hoofweg-versterking bo 70 km/h verhoog, en kan spoed-sensitiewe EQ van 30–110 km/h skaal. Ligging word net gelees terwyl Motor-modus oop is en word nooit gestoor of gestuur nie.</string>
     <string name="perm_loc_without">Die spoedpil en outomatiese hoofweg-versterking bly af. Motor-modus hou aan werk.</string>
     <string name="perm_continue">Gaan voort</string>
     <string name="perm_not_now">Nie nou nie</string>

@@ -41,7 +41,8 @@ PLATFORM="$ANDROID_HOME/platforms/android-36/android.jar"
 
 mkdir -p build/test
 javac --release 8 -classpath "$PLATFORM" -d build/test \
-    java/com/buddyapps/kokerqualizer/EqStore.java \
+    java/com/buddyapps/kokerqualizer/EqMath.java \
+            java/com/buddyapps/kokerqualizer/EqStore.java \
     java/com/buddyapps/kokerqualizer/KokerLog.java \
     java/com/buddyapps/kokerqualizer/AutoEqCatalog.java \
     java/com/buddyapps/kokerqualizer/MeasurementAnalyzer.java \
