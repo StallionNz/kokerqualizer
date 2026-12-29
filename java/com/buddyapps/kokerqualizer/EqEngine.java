@@ -23,6 +23,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.ArrayDeque;
 
 public class EqEngine {
     private static final String TAG = "KokerEqEngine";
@@ -49,6 +50,8 @@ public class EqEngine {
     private int lastOpenedMediaSession = 0;
     /** Package that owned the accepted OPEN for {@link #lastOpenedMediaSession}. */
     private String lastOpenedSessionPackage = "";
+    /** Open external sessions, most recent first (batch 3 multi-session). */
+    private final ArrayDeque<Integer> openSessions = new ArrayDeque<Integer>();
     private int visualizerSessionId = -1;
     /** True only when the live DynamicsProcessing config actually has PostEq bands. */
     private boolean postEqActive = false;
@@ -463,6 +466,9 @@ public class EqEngine {
 
     public synchronized void onExternalSessionOpened(int sessionId) {
         if (sessionId <= 0) return;
+        openSessions.remove(Integer.valueOf(sessionId));
+        openSessions.addFirst(Integer.valueOf(sessionId));
+        while (openSessions.size() > 8) openSessions.removeLast();
         lastOpenedMediaSession = sessionId;
         EqStore.Settings s = EqStore.get(appCtx).getSettingsSnapshot();
         if (s.hookMode == EqStore.HOOK_DUAL || s.hookMode == EqStore.HOOK_SESSION) {
@@ -472,9 +478,10 @@ public class EqEngine {
     }
 
     public synchronized void onExternalSessionClosed(int sessionId) {
+        openSessions.remove(Integer.valueOf(sessionId));
         if (sessionId == lastOpenedMediaSession) {
-            lastOpenedMediaSession = 0;
-            lastOpenedSessionPackage = "";
+            lastOpenedMediaSession = openSessions.isEmpty() ? 0 : openSessions.peekFirst().intValue();
+            if (lastOpenedMediaSession == 0) lastOpenedSessionPackage = "";
             EqStore.Settings s = EqStore.get(appCtx).getSettingsSnapshot();
             if (s.hookMode == EqStore.HOOK_DUAL || s.hookMode == EqStore.HOOK_SESSION) {
                 rebuildIfNeeded(true);
@@ -534,6 +541,10 @@ public class EqEngine {
             return;
         }
 
+        if (!force && ((dp != null && !dp.hasControl()) || (fallbackEq != null && !fallbackEq.hasControl()))) {
+            KokerLog.w(TAG, "Lost audio effect control; rebuilding");
+            force = true;
+        }
         if (!force && (dp != null || fallbackEq != null)
                 && activeSessionId == targetSession
                 && currentSubMode == p.carSubMode
@@ -973,9 +984,6 @@ public class EqEngine {
         float hwyPre = s.highwayBoost ? 1.5f : 0f;
         float speedPre = activeSpeedComp * 2.5f;
         float dynRamp = rampGainOffsetDb + sleepFadeDb;
-        float baseGainL = EqStore.clamp(p.preampDb + hwyPre + speedPre + autoCompDb + leftBalDb + dynRamp, -48f, 15f);
-        float baseGainR = EqStore.clamp(p.preampDb + hwyPre + speedPre + autoCompDb + rightBalDb + dynRamp, -48f, 15f);
-
         boolean lateNightLayer = p.nightWhisper || s.useCaseMode == EqStore.USE_MODE_LATE_NIGHT;
         float mbcAmt = EqStore.clamp(
                 p.punchMbc
@@ -985,6 +993,11 @@ public class EqEngine {
                         + EqStore.useCaseModeMbcBoost(s.useCaseMode),
                 0f, 100f);
         lastMbcAmount = mbcAmt;
+        // Batch 3 gain budget (audible: extreme stacks get quieter, ceiling honest).
+        float budgetTrimDb = EqStore.gainBudgetTrimDb(maxPeak,
+                p.preampDb + hwyPre + speedPre + autoCompDb, (mbcAmt / 100f) * 2.8f);
+        float baseGainL = EqStore.clamp(p.preampDb + hwyPre + speedPre + autoCompDb + budgetTrimDb + leftBalDb + dynRamp, -48f, 15f);
+        float baseGainR = EqStore.clamp(p.preampDb + hwyPre + speedPre + autoCompDb + budgetTrimDb + rightBalDb + dynRamp, -48f, 15f);
 
         if (dp != null) {
             try {
@@ -1064,7 +1077,7 @@ public class EqEngine {
                     lim.setRatio(ratio);
                     lim.setAttackTime(Math.max(0.5f, attack));
                     lim.setReleaseTime(Math.max(20f, release));
-                    lim.setPostGain(limFrac * 0.8f);
+                    lim.setPostGain(0f); // ceiling honesty: no post-limiter makeup
                     dp.setLimiterByChannelIndex(ch, lim);
                 }
             } catch (Throwable t) {
@@ -1085,7 +1098,7 @@ public class EqEngine {
                     }
                     float[] mapped = EqStore.resampleGains(effective, centers, targetHz);
                     for (short b = 0; b < numBands; b++) {
-                        int mb = Math.round(mapped[b] * 100f);
+                        int mb = Math.round((mapped[b] + Math.min(baseGainL, baseGainR)) * 100f); // fallback parity: preamp/trim/budget folded in
                         short level = (short) Math.max(range[0], Math.min(range[1], mb));
                         fallbackEq.setBandLevel(b, level);
                     }
@@ -1097,7 +1110,7 @@ public class EqEngine {
 
         if (bassBoostFx != null) {
             try {
-                boolean useHwBass = p.bassBoost > 5f && p.bassStyle != EqStore.BASS_TIGHT;
+                boolean useHwBass = dp != null && p.bassBoost > 5f && p.bassStyle != EqStore.BASS_TIGHT; // no limiter in fallback
                 bassBoostFx.setEnabled(useHwBass);
                 if (useHwBass) {
                     float scale = (p.bassStyle == EqStore.BASS_BOOMY) ? 8.5f : 5.0f;
@@ -1124,7 +1137,7 @@ public class EqEngine {
                     float gentle = 14f + cfBlend * 18f;
                     effVirt = rawVirt * (1f - cfBlend * 0.55f) + gentle * cfBlend * 0.55f;
                 }
-                boolean useVirt = !s.monoAudio && effVirt > 2f;
+                boolean useVirt = dp != null && !s.monoAudio && effVirt > 2f;
                 virtualizerFx.setEnabled(useVirt);
                 if (useVirt) {
                     short strength = (short) Math.min(1000, Math.round(EqStore.clamp(effVirt, 0f, 100f) * 10f));
@@ -1135,7 +1148,7 @@ public class EqEngine {
             }
         }
 
-        boolean useRev = p.reverbMode != EqStore.REVERB_OFF;
+        boolean useRev = dp != null && p.reverbMode != EqStore.REVERB_OFF;
         if (useRev) {
             if (reverbFx == null) reverbFx = createPresetReverb(activeSessionId);
             if (reverbFx != null) {
@@ -1159,7 +1172,7 @@ public class EqEngine {
 
         String modeTag = activeSessionId > 0 ? ("S#" + activeSessionId) : "Global";
         String bandTag = (bc == 15) ? "15B" : "10B";
-        String engineTag = (dp != null) ? (mbcSupported ? (bandTag + "+MBC") : bandTag) : "EQ";
+        String engineTag = (dp != null) ? (mbcSupported ? (bandTag + "+MBC") : bandTag) : "EQ Fallback (limited)";
         String extraTag = compareMode == 2 ? " • SLOT B" : (s.highwayBoost ? " • HWY" : (s.monoAudio ? " • CENTER" : ""));
         updateStatus(engineTag + " • " + modeTag + extraTag, true);
     }

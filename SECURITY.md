@@ -64,3 +64,8 @@ There are no third-party dependencies: no SDKs, no analytics, no ad libraries, n
 The only code that runs in the app is this repository's own Java plus the Android Framework. That is
 intentional and is worth defending in review — see the constraints section of
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#deliberate-constraints).
+
+
+## Certificate fingerprint
+
+Verify downloads with `apksigner verify --print-certs`. Release SHA-256 fingerprint to be published from Jacques's release cert (not yet recorded — do not trust a fingerprint from anywhere else).

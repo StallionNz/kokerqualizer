@@ -380,6 +380,9 @@ public class KokerUnitTests {
         checkClose("no trim exactly at the threshold", EqStore.autoGainCompDb(1.5f), 0f, 0.0001f);
         checkClose("0.55 dB of trim per dB of excess", EqStore.autoGainCompDb(11.5f), -5.5f, 0.0001f);
         checkClose("trim is capped at 12 dB", EqStore.autoGainCompDb(40f), -12f, 0.0001f);
+        checkClose("gain budget no trim under cap", EqStore.gainBudgetTrimDb(9f, 0f, 0f), 0f, 0.0001f);
+        checkClose("gain budget caps extreme stack", EqStore.gainBudgetTrimDb(18f, 12f, 2.8f), -20.8f, 0.001f);
+        checkClose("gain budget NaN safe", EqStore.gainBudgetTrimDb(Float.NaN, 12f, 0f), 0f, 0.0001f);
         checkClose("NaN peak means no trim", EqStore.autoGainCompDb(Float.NaN), 0f, 0.0001f);
         checkClose("Infinity peak means no trim", EqStore.autoGainCompDb(Float.POSITIVE_INFINITY), 0f, 0.0001f);
     }

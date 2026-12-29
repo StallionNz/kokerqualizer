@@ -4,6 +4,12 @@ All notable changes to **Kokerqualizer** are documented in this file.
 
 ## [Unreleased]
 
+### Audit batch 3 (2026-12-29)
+- Gain budget caps peak+preamp+MBC makeup stack at +12 dB; limiter post-gain removed (audible: extreme presets quieter, ceiling honest).
+- Fallback Equalizer folds preamp/trim/budget into bands, disables BassBoost/Virtualizer/Reverb (no limiter), status shows limited.
+- Multi-session stack (most recent open wins, close falls back), hasControl rebuild.
+- Pills 48dp touch targets. Android Lint config + release workflow (tag/version, cert verify, attestation).
+
 ### Audit batch 2 (2026-12-29)
 - Backup import caps (500 presets / 200 Bluetooth rules / 500 per-app rules), import preview discloses automation a backup would enable (boot, overlay, Bluetooth volume/car), full-export warning that Bluetooth MAC addresses are included, YouTube playlist sync capped at 500 tracks.
 - Accessibility: content descriptions on previously unlabelled SeekBars; power glyph (tofu on some fonts) replaced with text.

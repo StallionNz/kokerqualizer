@@ -64,7 +64,8 @@ public class UiStyle {
         tv.setTextSize(11.5f);
         tv.setGravity(Gravity.CENTER);
         tv.setSingleLine(true);
-        tv.setMinHeight(dp(c, 36));
+        tv.setMinHeight(dp(c, 48));
+        tv.setMinWidth(dp(c, 48));
         int ph = dp(c, 11);
         int pv = dp(c, 7);
         tv.setPaddingRelative(ph, pv, ph, pv);

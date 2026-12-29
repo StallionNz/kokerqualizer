@@ -2393,6 +2393,16 @@ public class EqStore {
      * Output trim that keeps a boosted curve from clipping the limiter (audit P2-8).
      * 0 dB below +1.5 dB of peak boost, then 0.55 dB of cut per dB of excess, capped at 12 dB.
      */
+    /** Batch 3 gain budget: cap peak band + preamp/highway/speed + MBC makeup stack. */
+    public static final float GAIN_BUDGET_DB = 12.0f;
+    public static float gainBudgetTrimDb(float peakBoostDb, float baseGainDb, float makeupDb) {
+        if (Float.isNaN(peakBoostDb) || Float.isInfinite(peakBoostDb)
+                || Float.isNaN(baseGainDb) || Float.isInfinite(baseGainDb)
+                || Float.isNaN(makeupDb) || Float.isInfinite(makeupDb)) return 0f;
+        float stack = Math.max(0f, peakBoostDb) + Math.max(0f, baseGainDb) + Math.max(0f, makeupDb);
+        return stack <= GAIN_BUDGET_DB ? 0f : -(stack - GAIN_BUDGET_DB);
+    }
+
     public static float autoGainCompDb(float peakBoostDb) {
         if (Float.isNaN(peakBoostDb) || Float.isInfinite(peakBoostDb)) return 0f;
         if (peakBoostDb <= 1.5f) return 0f;
