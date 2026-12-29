@@ -79,7 +79,11 @@ module = ET.SubElement(project, "module", {
 })
 ET.SubElement(module, "manifest", {"file": os.path.abspath(manifest)})
 for d in src_dirs:
-    ET.SubElement(module, "src", {"file": os.path.abspath(d)})
+        # Lint analyzes only files listed in <src>; directories are silently ignored.
+        for dirpath, _dirs, files in os.walk(os.path.abspath(d)):
+            for name in sorted(files):
+                if name.endswith((".java", ".kt")):
+                    ET.SubElement(module, "src", {"file": os.path.join(dirpath, name)})
 ET.SubElement(module, "resource", {"file": os.path.join(root_dir, "res")})
 ET.SubElement(module, "classpath", {"file": os.path.abspath(android_jar)})
 classes = ""  # no classes element: an empty classes dir can suppress source analysis
