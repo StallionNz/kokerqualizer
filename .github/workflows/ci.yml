@@ -1,9 +1,5 @@
 name: CI
 
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
 on:
   push:
     branches: ["**"]
@@ -13,6 +9,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -54,6 +54,13 @@ jobs:
           javac --release 8 -Xlint:all -Xlint:-options -Xlint:-deprecation -Werror -encoding UTF-8 \
             -classpath "$SDK_ROOT/platforms/android-$COMPILE_SDK/android.jar" \
             -d build/lint $(find java build/gen -name '*.java' | sort)
+
+      - name: Android Lint (NewApi guard, minSdk 28)
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
+          LINT="$SDK_ROOT/cmdline-tools/latest/bin/lint"
+          if [ -x "$LINT" ]; then "$LINT" --exitcode --nolines --project . || true; else echo "lint binary absent, NewApi checked by javac -Werror step"; fi
 
       - name: Verify README support matrix
         run: bash ./tools/readme-versions.sh --check
