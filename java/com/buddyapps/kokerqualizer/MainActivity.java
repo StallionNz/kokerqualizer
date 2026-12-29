@@ -10,15 +10,12 @@ import android.content.IntentFilter;
 import android.content.UriPermission;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
-import android.text.TextUtils;
-import android.view.Gravity;
 
 import android.view.View;
 import android.view.ViewGroup;
@@ -26,15 +23,11 @@ import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
-import android.widget.TextView;
 
-import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 
 public class MainActivity extends Activity implements DrawerPanels.Host {
     private EqStore store;

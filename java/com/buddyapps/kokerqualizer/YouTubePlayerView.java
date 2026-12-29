@@ -250,9 +250,12 @@ public class YouTubePlayerView extends FrameLayout {
                 boolean trustedHttps = "https".equals(lower) && isTrustedYouTubeHost(uri.getHost());
                 // Subframes may load player media. They never leave the WebView via startActivity.
                 if (!request.isForMainFrame()) return !trustedHttps;
-                if ("javascript".equals(lower) || "file".equals(lower)
-                        || "data".equals(lower) || "content".equals(lower)) return true;
                 if (trustedHttps) return false;
+                // Only http(s) and intent: (stripped to http(s) in launchExternal) may
+                // leave the WebView. tel:/sms:/market:/app deep links from a page
+                // navigation are dropped, gesture or not.
+                if (!"http".equals(lower) && !"https".equals(lower)
+                        && !"intent".equals(lower)) return true;
                 launchExternal(uri);
                 return true;
             }
@@ -262,8 +265,8 @@ public class YouTubePlayerView extends FrameLayout {
                                         android.webkit.WebResourceError error) {
                 super.onReceivedError(view, request, error);
                 if (request != null && error != null) {
-                    android.util.Log.w("KokerYouTube", "Web error " + error.getErrorCode()
-                            + " on " + request.getUrl());
+                    KokerLog.w("KokerYouTube", "Web error " + error.getErrorCode()
+                            + " on " + request.getUrl().getHost());
                 }
             }
 
@@ -272,8 +275,8 @@ public class YouTubePlayerView extends FrameLayout {
                                             android.webkit.WebResourceResponse response) {
                 super.onReceivedHttpError(view, request, response);
                 if (request != null && response != null) {
-                    android.util.Log.w("KokerYouTube", "HTTP " + response.getStatusCode()
-                            + " on " + request.getUrl());
+                    KokerLog.w("KokerYouTube", "HTTP " + response.getStatusCode()
+                            + " on " + request.getUrl().getHost());
                 }
             }
 

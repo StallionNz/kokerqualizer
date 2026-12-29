@@ -14,7 +14,7 @@
         android:layout_height="wrap_content"
         android:text="@string/widget_mini_letter"
         android:textColor="@color/koker_accent"
-        android:textSize="18dp"
+        android:textSize="18sp"
         android:textStyle="bold"
         android:maxLines="1"
         android:includeFontPadding="false" />

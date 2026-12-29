@@ -81,10 +81,10 @@ for baseline upgrade notes.
 |---|---|
 | `MODIFY_AUDIO_SETTINGS` | Applies real-time DSP equalizer, MBC, bass boost, and limiter |
 | `RECORD_AUDIO` *(optional)* | Captures live audio mix FFT/waveform for Spectrum, Wave, VU & reactive glow, and records six seconds of pink noise for the Mic Measurement Assistant (analysed in memory only; never stored or uploaded) |
-| `BLUETOOTH_CONNECT` *(optional)* | Lists paired car stereos/speakers for automatic profile & volume switching |
+| `BLUETOOTH` *(legacy, maxSdk 30)* / `BLUETOOTH_CONNECT` *(optional)* | Lists paired car stereos/speakers for automatic profile & volume switching |
 | `SYSTEM_ALERT_WINDOW` *(optional)* | Displays the floating 3D Orb companion over other apps |
 | `POST_NOTIFICATIONS` *(optional)* | Persistent preset/bypass notification controls |
-| `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Keeps DSP processing active reliably in the background |
+| `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Keeps DSP processing active reliably in the background |
 | `INTERNET` | Syncs and plays user-added YouTube playlists inside the app |
 | `RECEIVE_BOOT_COMPLETED` / `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Optional start-on-boot and background keepalive |
 | `ACCESS_COARSE_LOCATION` / `ACCESS_FINE_LOCATION` *(optional)* | Car Mode GPS speed pill, Highway Boost (`>= 70 km/h`), and Speed-Sensitive EQ (`30–110 km/h`, requires Precise Location); never stored or sent |

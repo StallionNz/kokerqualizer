@@ -5,8 +5,7 @@ Kokerqualizer builds with **no Gradle and no AndroidX**: `aapt2`, `javac`, `d8`,
 
 > **Status:** `build-apk.sh` at the repository root implements the pipeline below
 > (audit P4-1 closed). The commands are still shown step by step so a
-> failure can be reproduced and understood. The script itself has not been executed in the
-> documentation environment (no JDK/SDK there); the first CI run is what proves it.
+> failure can be reproduced and understood. CI runs the script on every push.
 
 Related: [Architecture](ARCHITECTURE.md) · [Testing](TESTING.md) · [Releasing](#release-build) · Audit
 
@@ -25,7 +24,7 @@ Set two variables once:
 
 ```bash
 export ANDROID_HOME="$HOME/android-sdk"          # adjust
-export BT="$ANDROID_HOME/build-tools/35.0.0"     # adjust to your installed version
+export BT="$ANDROID_HOME/build-tools/36.0.0"     # adjust to your installed version
 export PLATFORM="$ANDROID_HOME/platforms/android-36/android.jar"
 ```
 

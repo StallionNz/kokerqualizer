@@ -7,6 +7,8 @@
 # Usage:
 #   ./build-apk.sh                 # installable APK: debug keystore, generated on first use
 #   ./build-apk.sh --unsigned      # unsigned, aligned APK (inspection only — not installable)
+#   ./build-apk.sh --release       # release APK: hard-fails unless KEYSTORE etc. are set,
+#                                  # so a forgotten env var can never ship a debug-signed release
 #   KEYSTORE=release.jks KEYSTORE_PASS=... KEY_ALIAS=... KEY_PASS=... ./build-apk.sh
 #
 # The debug keystore lives at $DEBUG_KEYSTORE (default ~/.android/debug.keystore) and uses the
@@ -22,9 +24,11 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 
 UNSIGNED=0
+RELEASE=0
 for arg in "$@"; do
     case "$arg" in
         --unsigned) UNSIGNED=1 ;;
+        --release) RELEASE=1 ;;
         -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
         *) echo "Unknown argument: $arg" >&2; exit 2 ;;
     esac
@@ -50,6 +54,28 @@ for v in VERSION_CODE VERSION_NAME MIN_SDK TARGET_SDK COMPILE_SDK; do
         exit 1
     fi
 done
+
+case "$VERSION_NAME" in
+    *[!A-Za-z0-9._-]*|*..*)
+        echo "error: versionName '$VERSION_NAME' contains characters unsafe for a file name" >&2
+        exit 1 ;;
+esac
+for v in VERSION_CODE MIN_SDK TARGET_SDK COMPILE_SDK; do
+    case "${!v}" in
+        *[!0-9]*)
+            echo "error: $v '${!v}' is not a number" >&2
+            exit 1 ;;
+    esac
+done
+if [ "$MIN_SDK" -gt "$TARGET_SDK" ] || [ "$TARGET_SDK" -gt "$COMPILE_SDK" ]; then
+    echo "error: SDK levels out of order (min=$MIN_SDK target=$TARGET_SDK compile=$COMPILE_SDK)" >&2
+    exit 1
+fi
+if [ "$RELEASE" -eq 1 ] && [ -z "${KEYSTORE:-}" ]; then
+    echo "error: --release requires KEYSTORE, KEYSTORE_PASS and KEY_ALIAS to be set" >&2
+    echo "       refusing to fall back to the debug keystore for a release build" >&2
+    exit 1
+fi
 
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
 [ -d "$SDK" ] || { echo "error: Android SDK not found at $SDK (set ANDROID_HOME)" >&2; exit 1; }

@@ -28,7 +28,8 @@ believe the description is inaccurate:
 - **Notification access** is used to read the active media session for Now Playing / skip controls,
   and on shutdown the app pauses those sessions explicitly. It does **not** steal audio focus; the
   old focus trick was removed in the audit response (P1-2).
-- **`RECORD_AUDIO`** feeds Android's `Visualizer` for on-screen meters; audio is never written to
+- **`RECORD_AUDIO`** feeds Android's `Visualizer` for on-screen meters and the Mic Measurement
+  Assistant, which records pink-noise response in memory only; audio is never written to
   disk or transmitted.
 - **Widget receivers are exported** (the launcher requires it) and are authenticated with a private
   random token — see `WidgetActionAuth.java`.

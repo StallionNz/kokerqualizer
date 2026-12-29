@@ -55,3 +55,14 @@ team/
 # OS
 .DS_Store
 Thumbs.db
+
+# Archives / editor backups (a keystore backup archive must never land in git)
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+*.rar
+*.bak
+*.orig
+*.tmp
