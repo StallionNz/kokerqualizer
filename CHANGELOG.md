@@ -2,7 +2,13 @@
 
 All notable changes to **Kokerqualizer** are documented in this file.
 
-## [Unreleased]
+## [2.0.19] — 2026-12-29 (versionCode 73)
+
+Full-repository audit batches 1–4 (2026-12-29). Signed with the `CN=Buddy apps` release key (certificate SHA-256 `4c0742fb43f23cbada9f137f311eb84f29ba31a26362b4d0eb660f8088f68486`), the same key as v2.0.3, so v2.0.3 updates in place. v2.0.18 was signed with a CI debug key, so v2.0.18 users must export presets, uninstall, then install v2.0.19.
+
+### Audit batch 1 (2026-12-29)
+- WebView navigation restricted to http/https/intent allowlist (tel/sms/market schemes no longer launched); YouTube URLs logged host-only via `KokerLog`.
+- `build-apk.sh --release` hard-fails without a release keystore (no silent debug-signed release) and validates version/SDK values; README/SECURITY/TESTING/BUILDING corrections; widget text sizes in sp; unused imports and archives cleaned up.
 
 ### Audit batch 4 (2026-12-29)
 - EqStore split (safe part): pure DSP curve math (clamp, peak, gain budget, auto-gain trim, log-frequency interpolation/resampling) extracted to `EqMath`; EqStore delegates keep the public API. Direct EqMath unit tests added.

@@ -50,8 +50,8 @@ tests/                       plain-Java harness (not shipped in the APK)
 `app.properties` is read by the build, not by Android. Defaults to use when generating anything:
 
 ```properties
-versionCode=72
-versionName=2.0.18
+versionCode=73
+versionName=2.0.19
 minSdk=28
 targetSdk=36
 compileSdk=36
