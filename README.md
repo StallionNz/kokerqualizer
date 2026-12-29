@@ -8,7 +8,15 @@ No ads. No trackers. No third-party SDKs. Pure Java against the Android Framewor
 
 > **Upgrading from v2.0.3?** The signing key changed. If Android reports an update-incompatible error, export your presets in-app first, uninstall the old build, then install v2.0.18.
 
-<!-- Screenshot row to capture on device: deck / parametric EQ / Car Mode / orb. No fake mockups. -->
+## Screenshots
+
+| Car Mode | 15-band Pro — Car Bass | Parametric EQ + Mastering Rack |
+|---|---|---|
+| ![Car Mode preset dash](docs/screenshots/car-mode.jpg) | ![15-band Pro EQ, Car Bass preset](docs/screenshots/car-bass-15band.jpg) | ![Parametric EQ and Mastering Rack](docs/screenshots/parametric-eq.jpg) |
+
+| Mastering knobs | Spectrum — LED Matrix |
+|---|---|
+| ![Bass boost, punch, preamp, limiter and 3D virtualizer knobs](docs/screenshots/mastering-knobs.jpg) | ![Spectrum LED Matrix visualizer](docs/screenshots/spectrum-led.jpg) |
 
 ## Why Kokerqualizer
 
