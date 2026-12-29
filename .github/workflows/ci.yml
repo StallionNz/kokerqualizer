@@ -1,5 +1,9 @@
 name: CI
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: ["**"]
@@ -14,6 +18,7 @@ jobs:
   build:
     name: Compile, test, package
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
 
@@ -39,7 +44,7 @@ jobs:
           key: debug-keystore-v1
 
       - name: Build (writes build/gen/R.java, build/*.apk, build/SHA256SUMS.txt)
-        run: ./build-apk.sh
+        run: bash ./build-apk.sh
 
       - name: Compile with all warnings
         run: |
@@ -51,7 +56,7 @@ jobs:
             -d build/lint $(find java build/gen -name '*.java' | sort)
 
       - name: Verify README support matrix
-        run: ./tools/readme-versions.sh --check
+        run: bash ./tools/readme-versions.sh --check
 
       - name: Run unit test harness
         run: |
