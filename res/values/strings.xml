@@ -270,7 +270,7 @@
     <string name="spatial_width_natural">🌌 Stereo width contour (EQ + virtualizer): 50% (Natural)</string>
     <string name="spatial_width_focused">🌌 Stereo width contour (EQ + virtualizer): %1$d%% (Focused)</string>
     <string name="spatial_width_wide">🌌 Stereo width contour (EQ + virtualizer): %1$d%% (Wide)</string>
-    <string name="spatial_vocal_pct">🎤 Vocal presence contour (EQ): %1$+d%%</string>
+    <string name="spatial_vocal_pct">🎤 Vocal presence contour (EQ): %1$d%%</string>
     <string name="spatial_vocal_zero">🎤 Vocal presence contour (EQ): 0%</string>
     <plurals name="yt_track_count">
         <item quantity="one">%1$d track</item>

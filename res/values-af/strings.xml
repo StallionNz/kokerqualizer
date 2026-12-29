@@ -27,7 +27,7 @@
     <string name="spatial_width_natural">🌌 Stereo-wydte-kontoer (EQ + virtualiseerder): 50% (Natuurlik)</string>
     <string name="spatial_width_focused">🌌 Stereo-wydte-kontoer (EQ + virtualiseerder): %1$d%% (Gefokus)</string>
     <string name="spatial_width_wide">🌌 Stereo-wydte-kontoer (EQ + virtualiseerder): %1$d%% (Wyd)</string>
-    <string name="spatial_vocal_pct">🎤 Stem-teenwoordigheid-kontoer (EQ): %1$+d%%</string>
+    <string name="spatial_vocal_pct">🎤 Stem-teenwoordigheid-kontoer (EQ): %1$d%%</string>
     <string name="spatial_vocal_zero">🎤 Stem-teenwoordigheid-kontoer (EQ): 0%</string>
     <plurals name="yt_track_count">
         <item quantity="one">%1$d snit</item>
