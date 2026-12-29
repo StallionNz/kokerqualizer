@@ -71,18 +71,18 @@ root_dir = os.getcwd()
 project = ET.Element("project", {"android": "true"})
 ET.SubElement(project, "root", {"dir": root_dir})
 ET.SubElement(project, "sdk", {"dir": os.path.abspath(sdk_root)})
-ET.SubElement(project, "cache", {"dir": os.path.join(root_dir, "build/lint-cache")})
+# No cache element: a shared cache can let the self-test reuse the main run's clean result.
 module = ET.SubElement(project, "module", {
     "name": "main", "android": "true", "library": "false",
     "compile-sdk-version": compile_sdk,
-    "compile_sdk_version": compile_sdk,
+    "compile_sdk_version": compile_sdk, "min-sdk-version": "28", "min_sdk_version": "28", "target-sdk-version": "35", "target_sdk_version": "35",
 })
 ET.SubElement(module, "manifest", {"file": os.path.abspath(manifest)})
 for d in src_dirs:
     ET.SubElement(module, "src", {"file": os.path.abspath(d)})
 ET.SubElement(module, "resource", {"file": os.path.join(root_dir, "res")})
 ET.SubElement(module, "classpath", {"file": os.path.abspath(android_jar)})
-classes = os.path.join(root_dir, "build/lint")
+classes = ""  # no classes element: an empty classes dir can suppress source analysis
 if os.path.isdir(classes):
     ET.SubElement(module, "classes", {"file": classes})
 ET.ElementTree(project).write(out, encoding="utf-8", xml_declaration=True)
@@ -99,9 +99,9 @@ echo "==> Android Lint (NewApi, minSdk $MIN_SDK, blocking)"
 
 echo "==> Lint self-test (synthetic unguarded API-31 reference must be caught)"
 SELF="build/lint-selftest"
-mkdir -p "$SELF/src/lintselftest"
-cat > "$SELF/src/lintselftest/SelfTest.java" <<'JAVA'
-package lintselftest;
+mkdir -p "$SELF/src/com/kokerqualizer/lintselftest"
+cat > "$SELF/src/com/kokerqualizer/lintselftest/SelfTest.java" <<'JAVA'
+package com.kokerqualizer.lintselftest;
 
 import android.content.Context;
 import android.os.VibratorManager; // API 31, minSdk is 28: unguarded = NewApi
