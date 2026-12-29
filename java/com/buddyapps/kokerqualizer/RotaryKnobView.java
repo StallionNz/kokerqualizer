@@ -59,6 +59,9 @@ public class RotaryKnobView extends View {
     private final RectF arcRect = new RectF();
     private int cachedDialW = -1;
     private int cachedDialH = -1;
+    private int cachedDialCx = -1;
+    private int cachedDialCy = -1;
+    private int cachedDialR = -1;
 
     public RotaryKnobView(Context context) {
         super(context);
@@ -216,9 +219,14 @@ public class RotaryKnobView extends View {
         }
 
         // Brushed-metal retro knob body (cached RadialGradient -> zero allocations in onDraw!)
-        if (cachedDialW != getWidth() || cachedDialH != getHeight()) {
+        if (cachedDialW != getWidth() || cachedDialH != getHeight()
+                || cachedDialCx != Math.round(cx) || cachedDialCy != Math.round(cy)
+                || cachedDialR != Math.round(r)) {
             cachedDialW = getWidth();
             cachedDialH = getHeight();
+            cachedDialCx = Math.round(cx);
+            cachedDialCy = Math.round(cy);
+            cachedDialR = Math.round(r);
             dialPaint.setShader(new RadialGradient(
                     cx - r * 0.28f, cy - r * 0.28f, r * 1.45f,
                     new int[]{0xFF343E52, 0xFF191F2C, 0xFF0C0F16},

@@ -144,6 +144,7 @@ class AudioToolsPanels {
         mainCard.addView(fLbl);
 
         SeekBar freqSeek = new SeekBar(ctx);
+        freqSeek.setContentDescription("Test tone frequency");
         freqSeek.setMax(1000);
         int initProg = (int) Math.round(1000.0 * Math.log(Math.max(20f, initHz) / 20.0) / Math.log(1000.0));
         freqSeek.setProgress(Math.max(0, Math.min(1000, initProg)));
@@ -200,6 +201,7 @@ class AudioToolsPanels {
         mainCard.addView(vLbl);
 
         SeekBar volSeek = new SeekBar(ctx);
+        volSeek.setContentDescription("Test tone volume");
         volSeek.setMax(95);
         volSeek.setProgress(initVolPct);
         UiStyle.tintSeekBar(volSeek, accent);
@@ -845,6 +847,7 @@ class AudioToolsPanels {
         card.addView(vLbl);
 
         SeekBar volSeek = new SeekBar(ctx);
+        volSeek.setContentDescription("Test tone volume");
         volSeek.setMax(90);
         volSeek.setProgress(volPct);
         UiStyle.tintSeekBar(volSeek, accent);

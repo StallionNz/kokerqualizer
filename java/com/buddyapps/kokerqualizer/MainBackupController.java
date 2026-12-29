@@ -40,6 +40,18 @@ class MainBackupController {
     }
 
     void requestExport() {
+        // Full export carries Bluetooth rule device addresses (MACs); warn before it leaves.
+        new AlertDialog.Builder(activity)
+                .setTitle("Export full backup?")
+                .setMessage("This backup includes Bluetooth device addresses (MACs) from "
+                        + "your Bluetooth rules. Only share it with people you trust. "
+                        + "The Downloads backup in the drawer excludes them.")
+                .setPositiveButton("Export", (d, w) -> startExport())
+                .setNegativeButton(R.string.dialog_cancel, null)
+                .show();
+    }
+
+    private void startExport() {
         Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.setType("application/json");
@@ -188,6 +200,10 @@ class MainBackupController {
         if (res.btRuleCount > 0) sb.append("\n• ").append(res.btRuleCount).append(" Bluetooth rule(s)");
         if (res.appRuleCount > 0) sb.append("\n• ").append(res.appRuleCount).append(" per-app rule(s)");
         sb.append("\n• Global Settings included: ").append(res.hasSettings ? "Yes" : "No");
+        if (!res.automationWarnings.isEmpty()) {
+            sb.append("\n\n⚠ This backup switches on automation:");
+            for (String w : res.automationWarnings) sb.append("\n• ").append(w);
+        }
         if (!res.warnings.isEmpty()) {
             sb.append("\n\nWarnings:");
             for (String w : res.warnings) sb.append("\n• ").append(w);

@@ -49,6 +49,7 @@ public class YouTubePlaylistSync {
     private static final Pattern INNERTUBE_KEY = Pattern.compile("\"(?:INNERTUBE_API_KEY|innertubeApiKey)\"\\s*:\\s*\"([^\"]+)\"");
     private static final Pattern INNERTUBE_VERSION = Pattern.compile("\"(?:INNERTUBE_CLIENT_VERSION|innertubeContextClientVersion)\"\\s*:\\s*\"([^\"]+)\"");
     private static final int MAX_CONTINUATION_PAGES = 10;
+    static final int MAX_PLAYLIST_TRACKS = 500;
     private static final String DESKTOP_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     private static final AtomicInteger SYNC_GEN = new AtomicInteger(0);
@@ -170,7 +171,8 @@ public class YouTubePlaylistSync {
         if (clientVersion == null || clientVersion.isEmpty()) clientVersion = "2.20241201.01.00";
         String token = findContinuationToken(root);
         int pages = 1;
-        while (token != null && pages < MAX_CONTINUATION_PAGES) {
+        while (token != null && pages < MAX_CONTINUATION_PAGES
+                && res.tracks.size() < MAX_PLAYLIST_TRACKS) {
             JSONObject body = new JSONObject();
             JSONObject client = new JSONObject();
             client.put("clientName", "WEB");
@@ -239,6 +241,7 @@ public class YouTubePlaylistSync {
     }
 
     private static void collectTracksRecursive(Object node, List<YouTubeStore.Track> out, Set<String> seen) {
+        if (out.size() >= MAX_PLAYLIST_TRACKS) return;
         if (node instanceof JSONObject) {
             JSONObject obj = (JSONObject) node;
 
@@ -294,7 +297,7 @@ public class YouTubePlaylistSync {
                         }
 
                         if (!title.isEmpty() && !"[Deleted video]".equals(title) && !"[Private video]".equals(title)) {
-                            out.add(new YouTubeStore.Track(vid, title, channel, dur));
+                            if (out.size() < MAX_PLAYLIST_TRACKS) out.add(new YouTubeStore.Track(vid, title, channel, dur));
                         }
                     }
                 }
@@ -314,7 +317,7 @@ public class YouTubePlaylistSync {
                         if (title != null && !title.isEmpty()
                                 && !"[Deleted video]".equals(title)
                                 && !"[Private video]".equals(title)) {
-                            out.add(new YouTubeStore.Track(vid, title, channel, dur));
+                            if (out.size() < MAX_PLAYLIST_TRACKS) out.add(new YouTubeStore.Track(vid, title, channel, dur));
                         }
                     }
                 }
@@ -419,7 +422,7 @@ public class YouTubePlaylistSync {
                         curAuthor = p.nextText();
                     }
                 } else if (ev == XmlPullParser.END_TAG && "entry".equals(p.getName())) {
-                    if (!curVid.isEmpty()) {
+                    if (!curVid.isEmpty() && res.tracks.size() < MAX_PLAYLIST_TRACKS) {
                         res.tracks.add(new YouTubeStore.Track(curVid, curTitle, curAuthor, ""));
                     }
                     inEntry = false;

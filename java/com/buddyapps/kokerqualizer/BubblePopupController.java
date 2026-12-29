@@ -66,7 +66,7 @@ class BubblePopupController {
         public void run() {
             shutdownArmed = false;
             if (popKillBtn != null) {
-                popKillBtn.setText("⏻ Stop All Music & Exit");
+                popKillBtn.setText("Stop All Music & Exit");
                 UiStyle.stylePill(ctx, popKillBtn, false, 0xFFFF5252);
             }
         }
@@ -343,7 +343,7 @@ class BubblePopupController {
         // 5. Quick Sliders: Bass Boost, Punch (MBC), Preamp, Media Volume (32ms throttled)
         popBassLbl = makeSliderLabel("Bass Boost", R.id.koker_popup_bass_seek);
         card.addView(popBassLbl);
-        popBassSeek = makePopupSeek(R.id.koker_popup_bass_seek, 100, progress -> {
+        popBassSeek = makePopupSeek(R.id.koker_popup_bass_seek, 100, "Bass boost", progress -> {
             EqStore store = EqStore.get(ctx);
             EqStore.EqPreset p = store.getActivePreset();
             if (p == null) return;
@@ -361,7 +361,7 @@ class BubblePopupController {
 
         popMbcLbl = makeSliderLabel("Punch (3-Band MBC)", R.id.koker_popup_mbc_seek);
         card.addView(popMbcLbl);
-        popMbcSeek = makePopupSeek(R.id.koker_popup_mbc_seek, 100, progress -> {
+        popMbcSeek = makePopupSeek(R.id.koker_popup_mbc_seek, 100, "Punch multiband compression", progress -> {
             EqStore store = EqStore.get(ctx);
             EqStore.EqPreset p = store.getActivePreset();
             if (p == null) return;
@@ -379,7 +379,7 @@ class BubblePopupController {
 
         popPreampLbl = makeSliderLabel("Preamp", R.id.koker_popup_preamp_seek);
         card.addView(popPreampLbl);
-        popPreampSeek = makePopupSeek(R.id.koker_popup_preamp_seek, 240, progress -> {
+        popPreampSeek = makePopupSeek(R.id.koker_popup_preamp_seek, 240, "Preamp", progress -> {
             EqStore store = EqStore.get(ctx);
             EqStore.EqPreset p = store.getActivePreset();
             if (p == null) return;
@@ -467,7 +467,7 @@ class BubblePopupController {
         card.addView(mRow);
 
         // 7. Separated 2-step Stop All Music & Exit footer button (safely away from Close ✕)
-        popKillBtn = UiStyle.makePill(ctx, "⏻ Stop All Music & Exit", false, 0xFFFF5252);
+        popKillBtn = UiStyle.makePill(ctx, "Stop All Music & Exit", false, 0xFFFF5252);
         popKillBtn.setContentDescription("Stop all music and shut down Kokerqualizer");
         popKillBtn.setTextSize(11f);
         popKillBtn.setMinHeight(UiStyle.dp(ctx, 40));
@@ -510,10 +510,11 @@ class BubblePopupController {
 
     private interface IntCb { void onChange(int val); }
 
-    private SeekBar makePopupSeek(int seekId, int max, IntCb cb) {
+    private SeekBar makePopupSeek(int seekId, int max, String description, IntCb cb) {
         SeekBar sb = new SeekBar(ctx);
         sb.setId(seekId);
         sb.setMax(max);
+        sb.setContentDescription(description);
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 if (!fromUser) return;

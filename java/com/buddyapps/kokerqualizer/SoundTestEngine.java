@@ -130,6 +130,28 @@ public class SoundTestEngine {
         runGen++;
     }
 
+    /** Soft-knee clamp: linear to 0.9, then tanh knee asymptoting at 0.98 (no hard clip). */
+    static double softClamp(double amp) {
+        double a = Math.abs(amp);
+        if (a <= 0.9) return amp;
+        return Math.signum(amp) * (0.9 + 0.08 * Math.tanh((a - 0.9) / 0.08));
+    }
+
+    /** AudioTrack.write may accept only part of the buffer; loop until all shorts are queued. */
+    private static void writeFully(AudioTrack track, short[] pcm) {
+        int offset = 0;
+        while (offset < pcm.length) {
+            int written = track.write(pcm, offset, pcm.length - offset);
+            if (written < 0) {
+                throw new IllegalStateException("AudioTrack.write failed (code=" + written + ")");
+            }
+            if (written == 0) {
+                throw new IllegalStateException("AudioTrack.write returned no audio frames");
+            }
+            offset += written;
+        }
+    }
+
     private void runLoop() {
         int minBuf = AudioTrack.getMinBufferSize(
                 SAMPLE_RATE,
@@ -230,19 +252,13 @@ public class SoundTestEngine {
                     }
 
                     double amp = sample * vol * env;
-                    amp = Math.max(-0.98, Math.min(0.98, amp));
+                    amp = softClamp(amp);
                     short val = (short) (amp * 32767.0);
                     pcm[i * 2] = (ch == CH_RIGHT) ? 0 : val;
                     pcm[i * 2 + 1] = (ch == CH_LEFT) ? 0 : val;
                 }
 
-                int written = track.write(pcm, 0, pcm.length);
-                if (written < 0) {
-                    throw new IllegalStateException("AudioTrack.write failed (code=" + written + ")");
-                }
-                if (written == 0) {
-                    throw new IllegalStateException("AudioTrack.write returned no audio frames");
-                }
+                writeFully(track, pcm);
 
                 long now = System.currentTimeMillis();
                 if (now - lastReportMs > 90) {
@@ -312,7 +328,7 @@ public class SoundTestEngine {
                         fadePcm[i * 2] = (ch == CH_RIGHT) ? 0 : val;
                         fadePcm[i * 2 + 1] = (ch == CH_LEFT) ? 0 : val;
                     }
-                    try { track.write(fadePcm, 0, fadePcm.length); } catch (Throwable ignored) {}
+                    try { writeFully(track, fadePcm); } catch (Throwable ignored) {}
                 }
             }
         } catch (Throwable t) {

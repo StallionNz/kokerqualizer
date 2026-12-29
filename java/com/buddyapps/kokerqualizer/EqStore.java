@@ -284,6 +284,9 @@ public class EqStore {
     public static final float MAX_GAIN_DB = 18.0f;
     public static final int CURRENT_BACKUP_FORMAT_VERSION = 4;
     public static final int MAX_BACKUP_BYTES = 2 * 1024 * 1024;
+    public static final int MAX_IMPORT_PRESETS = 500;
+    public static final int MAX_IMPORT_BT_RULES = 200;
+    public static final int MAX_IMPORT_APP_RULES = 500;
 
     public static final int[] ACCENT_PALETTE = new int[] {
             0xFF39FF14, // Neon Shocking Green (Main!)
@@ -1666,12 +1669,15 @@ public class EqStore {
         public final boolean missingActivePreset;
         public final int unknownFieldCount;
         public final List<String> warnings;
+        /** Automation this backup would switch on (boot/overlay/BT volume/car), for import preview. */
+        public final List<String> automationWarnings;
 
         private BackupValidationResult(boolean valid, String error, int formatVersion,
                                        boolean singlePreset, int presetCount, int btRuleCount,
                                        int appRuleCount, boolean hasSettings,
                                        int duplicatePresetIdCount, boolean missingActivePreset,
-                                       int unknownFieldCount, List<String> warnings) {
+                                       int unknownFieldCount, List<String> warnings,
+                                       List<String> automationWarnings) {
             this.valid = valid;
             this.error = error;
             this.formatVersion = formatVersion;
@@ -1686,11 +1692,14 @@ public class EqStore {
             this.warnings = warnings == null
                     ? Collections.emptyList()
                     : Collections.unmodifiableList(new ArrayList<>(warnings));
+            this.automationWarnings = automationWarnings == null
+                    ? Collections.emptyList()
+                    : Collections.unmodifiableList(new ArrayList<>(automationWarnings));
         }
 
         static BackupValidationResult invalid(String error) {
             return new BackupValidationResult(false, error, 0, false, 0, 0, 0, false,
-                    0, false, 0, Collections.emptyList());
+                    0, false, 0, Collections.emptyList(), Collections.emptyList());
         }
     }
 
@@ -1781,6 +1790,10 @@ public class EqStore {
             if (arr.length() == 0) {
                 return BackupValidationResult.invalid("No presets found in this file");
             }
+            if (arr.length() > MAX_IMPORT_PRESETS) {
+                return BackupValidationResult.invalid(
+                        "Too many presets in backup (max " + MAX_IMPORT_PRESETS + ")");
+            }
             Set<String> seenIds = new HashSet<>();
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject pObj = arr.optJSONObject(i);
@@ -1803,6 +1816,10 @@ public class EqStore {
                 if (bArr == null) {
                     return BackupValidationResult.invalid("Invalid 'btRules' array in backup");
                 }
+                if (bArr.length() > MAX_IMPORT_BT_RULES) {
+                    return BackupValidationResult.invalid(
+                            "Too many Bluetooth rules in backup (max " + MAX_IMPORT_BT_RULES + ")");
+                }
                 for (int i = 0; i < bArr.length(); i++) {
                     JSONObject rObj = bArr.optJSONObject(i);
                     if (rObj == null) {
@@ -1818,6 +1835,10 @@ public class EqStore {
                 JSONArray aArr = root.optJSONArray("appRules");
                 if (aArr == null) {
                     return BackupValidationResult.invalid("Invalid 'appRules' array in backup");
+                }
+                if (aArr.length() > MAX_IMPORT_APP_RULES) {
+                    return BackupValidationResult.invalid(
+                            "Too many per-app rules in backup (max " + MAX_IMPORT_APP_RULES + ")");
                 }
                 for (int i = 0; i < aArr.length(); i++) {
                     JSONObject aObj = aArr.optJSONObject(i);
@@ -1868,7 +1889,42 @@ public class EqStore {
         }
         return new BackupValidationResult(true, null, formatVersion, singlePreset,
                 presetCount, btRuleCount, appRuleCount, hasSettings,
-                duplicateIds, missingActive, unknownFields, warnings);
+                duplicateIds, missingActive, unknownFields, warnings,
+                automationWarnings(root));
+    }
+
+    /** Lists automation an imported backup would enable, so preview can disclose it first. */
+    private static List<String> automationWarnings(JSONObject root) {
+        List<String> out = new ArrayList<>();
+        JSONObject s = root.optJSONObject("settings");
+        if (s != null) {
+            if (s.optBoolean("startOnBoot", false)) out.add("Start on boot");
+            if (s.optBoolean("bubbleEnabled", false)) out.add("Floating bubble overlay");
+            if (s.optBoolean("bubbleAutoOnBt", false)) out.add("Bubble auto-show on Bluetooth");
+            if (s.optBoolean("btAutoSwitch", false)) out.add("Bluetooth preset auto-switch");
+            if (s.optBoolean("perAppAutoSwitch", false)) out.add("Per-app preset auto-switch");
+            if (s.optBoolean("wiredAutoSwitch", false)) out.add("Wired preset auto-switch");
+            if (s.optBoolean("carGpsHighway", false)) out.add("Car GPS highway detection");
+        }
+        JSONArray bt = root.optJSONArray("btRules");
+        if (bt != null) {
+            int autoStart = 0, setVol = 0, maxVol = 0, autoCar = 0;
+            for (int i = 0; i < bt.length(); i++) {
+                JSONObject r = bt.optJSONObject(i);
+                if (r == null) continue;
+                if (r.optBoolean("autoStart", false)) autoStart++;
+                if (r.optBoolean("setVolume", false)) {
+                    setVol++;
+                    maxVol = Math.max(maxVol, r.optInt("volumePercent", 0));
+                }
+                if (r.optBoolean("autoCarMode", false)) autoCar++;
+            }
+            if (autoStart > 0) out.add(autoStart + " Bluetooth rule(s) auto-start EQ");
+            if (setVol > 0) out.add(setVol + " Bluetooth rule(s) set media volume (up to "
+                    + Math.max(0, Math.min(100, maxVol)) + "%)");
+            if (autoCar > 0) out.add(autoCar + " Bluetooth rule(s) auto-launch Car Mode");
+        }
+        return out;
     }
 
     private static String stripBom(String s) {

@@ -1006,6 +1006,31 @@ public class KokerUnitTests {
         check("missing active preset flagged", res.missingActivePreset);
         check("unknown fields across root, preset and settings counted", res.unknownFieldCount == 3);
         check("three human-readable warnings emitted", res.warnings.size() == 3);
+
+        // Batch 2: import count caps reject oversized arrays before any mutation.
+        StringBuilder many = new StringBuilder(
+                "{\"app\":\"Kokerqualizer\",\"formatVersion\":4,\"presets\":[");
+        for (int i = 0; i <= EqStore.MAX_IMPORT_PRESETS; i++) {
+            if (i > 0) many.append(',');
+            many.append("{\"id\":\"p").append(i).append("\"}");
+        }
+        many.append("]}");
+        EqStore.BackupValidationResult capped = EqStore.validateBackupJson(many.toString());
+        check("preset count cap rejects oversized backup",
+                !capped.valid && capped.error != null && capped.error.contains("Too many presets"));
+
+        // Batch 2: automation a backup would enable is disclosed for the import preview.
+        String autoJson = "{\"app\":\"Kokerqualizer\",\"formatVersion\":4,"
+                + "\"presets\":[{\"id\":\"a\",\"bands10\":[0,0,0,0,0,0,0,0,0,0]}],"
+                + "\"btRules\":[{\"address\":\"AA:BB\",\"autoStart\":true,"
+                + "\"setVolume\":true,\"volumePercent\":100,\"autoCarMode\":true}],"
+                + "\"settings\":{\"startOnBoot\":true,\"bubbleEnabled\":true}}";
+        EqStore.BackupValidationResult auto = EqStore.validateBackupJson(autoJson);
+        check("automation backup still valid", auto.valid);
+        check("automation warnings disclose boot, overlay, BT volume and car mode",
+                auto.automationWarnings.size() == 5
+                        && auto.automationWarnings.toString().contains("Start on boot")
+                        && auto.automationWarnings.toString().contains("100%"));
     }
 
     // 35. PR2: Controller contract — validate action uses SAF picker and never mutates store state.

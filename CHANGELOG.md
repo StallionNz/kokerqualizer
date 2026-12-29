@@ -2,6 +2,13 @@
 
 All notable changes to **Kokerqualizer** are documented in this file.
 
+## [Unreleased]
+
+### Audit batch 2 (2026-12-29)
+- Backup import caps (500 presets / 200 Bluetooth rules / 500 per-app rules), import preview discloses automation a backup would enable (boot, overlay, Bluetooth volume/car), full-export warning that Bluetooth MAC addresses are included, YouTube playlist sync capped at 500 tracks.
+- Accessibility: content descriptions on previously unlabelled SeekBars; power glyph (tofu on some fonts) replaced with text.
+- SoundTest: partial AudioTrack writes are completed instead of dropped; hard clamp replaced with a soft-knee limiter. Rotary knob gradient cache key includes dial geometry.
+
 ## [2.0.18] — 2026-12-28 (versionCode 72)
 
 ### Full-Repository Hardening & 110-Finding Audit Sweep

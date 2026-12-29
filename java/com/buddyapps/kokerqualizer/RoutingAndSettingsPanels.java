@@ -338,6 +338,7 @@ class RoutingAndSettingsPanels {
                 card.addView(volSw);
 
                 SeekBar volBar = new SeekBar(ctx);
+                volBar.setContentDescription("Media volume on Bluetooth connect");
                 volBar.setMax(100);
                 volBar.setProgress(rule.volumePercent);
                 UiStyle.tintSeekBar(volBar, accent);

@@ -108,7 +108,7 @@ class MainHeaderController {
         spLp.setMarginEnd(UiStyle.dp(ctx, 5));
         header.addView(statusPill, spLp);
 
-        shutdownPill = UiStyle.makePill(ctx, "⏻", true, 0xFFFF5252);
+        shutdownPill = UiStyle.makePill(ctx, "OFF", true, 0xFFFF5252);
         shutdownPill.setContentDescription("Shut down equalizer and stop playback");
         shutdownPill.setTextSize(13f);
         shutdownPill.setTypeface(null, android.graphics.Typeface.BOLD);

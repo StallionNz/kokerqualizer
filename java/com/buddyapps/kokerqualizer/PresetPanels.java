@@ -617,6 +617,7 @@ class PresetPanels {
         box.addView(mixLbl);
 
         SeekBar mixSeek = new SeekBar(ctx);
+        mixSeek.setContentDescription("Preset blend mix");
         mixSeek.setMax(100);
         mixSeek.setProgress(50);
         mixSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {

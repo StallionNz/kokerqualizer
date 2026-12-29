@@ -132,6 +132,7 @@ final class LocalMusicPanel {
 
             final boolean[] seeking = {false};
             SeekBar seek = new SeekBar(ctx);
+            seek.setContentDescription("Track position");
             seek.setMax(1000);
             UiStyle.tintSeekBar(seek, accent);
             seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {

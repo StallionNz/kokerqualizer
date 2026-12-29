@@ -217,7 +217,7 @@ final class ParametricEqController {
 
         freqLbl = makeLabel("Frequency: 55 Hz");
         editorBox.addView(freqLbl);
-        freqSeek = makePeqSeek(1000, (p, band, progress) -> {
+        freqSeek = makePeqSeek(1000, "Parametric band frequency", (p, band, progress) -> {
             p.peqFreqs = EqStore.normalizePeqFreqs(p.peqFreqs);
             float hz = progressToFreq(progress);
             p.peqFreqs[band] = hz;
@@ -233,7 +233,7 @@ final class ParametricEqController {
 
         gainLbl = makeLabel("Gain: 0.0 dB");
         editorBox.addView(gainLbl);
-        gainSeek = makePeqSeek(300, (p, band, progress) -> {
+        gainSeek = makePeqSeek(300, "Parametric band gain", (p, band, progress) -> {
             p.peqGains = EqStore.normalizePeqGains(p.peqGains);
             float db = (progress - 150) / 10f;
             p.peqGains[band] = db;
@@ -249,7 +249,7 @@ final class ParametricEqController {
 
         qLbl = makeLabel("Q Width: 1.4 (Medium)");
         editorBox.addView(qLbl);
-        qSeek = makePeqSeek(76, (p, band, progress) -> {
+        qSeek = makePeqSeek(76, "Parametric band Q width", (p, band, progress) -> {
             p.peqQ = EqStore.normalizePeqQ(p.peqQ);
             float q = Math.round((0.4f + progress * 0.1f) * 10f) / 10f;
             p.peqQ[band] = q;
@@ -358,9 +358,10 @@ final class ParametricEqController {
         return tv;
     }
 
-    private SeekBar makePeqSeek(int max, BandIntSetter setter, BandIntGetter revertGetter) {
+    private SeekBar makePeqSeek(int max, String description, BandIntSetter setter, BandIntGetter revertGetter) {
         SeekBar sb = new SeekBar(ctx);
         sb.setMax(max);
+        sb.setContentDescription(description);
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onStartTrackingTouch(SeekBar seekBar) {
                 trackingTouch = true;

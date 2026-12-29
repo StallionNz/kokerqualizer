@@ -90,7 +90,7 @@
     <string name="car_viz">VIZ</string>
     <string name="car_viz_desc">Visualizer backdrop</string>
     <string name="car_exit">EXIT</string>
-    <string name="car_stop_all">⏻</string>
+    <string name="car_stop_all">OFF</string>
     <string name="car_stop_all_desc">Stop all music and exit</string>
     <string name="car_eq_on">● EQ ON</string>
     <string name="car_eq_bypass">○ BYPASS</string>

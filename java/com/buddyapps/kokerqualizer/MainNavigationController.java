@@ -307,7 +307,7 @@ class MainNavigationController {
         addDrawerItem(drawerContent, "⚙  Settings", () -> { closeDrawer(); openPanel(PANEL_SETTINGS); });
 
         TextView shutdownItem = new TextView(activity);
-        shutdownItem.setText("⏻  Stop All Music & Exit App");
+        shutdownItem.setText("Stop All Music & Exit App");
         shutdownItem.setTextColor(0xFFFF5252);
         shutdownItem.setTextSize(14.5f);
         shutdownItem.setTypeface(null, android.graphics.Typeface.BOLD);
