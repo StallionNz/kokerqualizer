@@ -51,7 +51,7 @@ tests/                       plain-Java harness (not shipped in the APK)
 
 ```properties
 versionCode=73
-versionName=2.0.19
+versionName=2.0.20
 minSdk=28
 targetSdk=36
 compileSdk=36

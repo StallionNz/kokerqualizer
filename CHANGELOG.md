@@ -4,6 +4,10 @@ All notable changes to **Kokerqualizer** are documented in this file.
 
 ## [Unreleased]
 
+## [2.0.20] — 2026-12-30 (versionCode 74)
+
+Audit batches 5–8. Signed with CN=Buddy apps key same as v2.0.3/v2.0.19, updates in place from those. v2.0.18 debug-signed users: export presets, uninstall, install.
+
 ### Audit batch 8 (2026-12-30)
 - AutoEq paste-import UI wired: import button at the top of the AutoEq panel, dialog with optional preset name, clipboard prefill for ParametricEQ/GraphicEQ text, applies and activates the imported preset; failure keeps the current preset.
 - Daylight literal sweep (safe parts): preset neon accents are darkened to WCAG AA on the light shell (`EqStore.readableAccent`, dark shells unchanged), UiStyle tracks the current theme, hardcoded muted-grey pill accents replaced with the theme token. Canvas/visualizer panels still keep dark colours by design; on-device screenshot pass still recommended.

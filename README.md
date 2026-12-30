@@ -4,9 +4,9 @@ A standalone Android equalizer and DSP deck with a floating 3D orb, Car Mode and
 
 No ads. No trackers. No third-party SDKs. Pure Java against the Android Framework, Android 9–16 (API 28 minimum, API 36 target).
 
-**Latest release:** v2.0.19 — download `kokerqualizer-2.0.19.apk` from [GitHub Releases](https://github.com/StallionNz/kokerqualizer/releases) and verify it against `SHA256SUMS.txt`.
+**Latest release:** v2.0.20 — download `kokerqualizer-2.0.20.apk` from [GitHub Releases](https://github.com/StallionNz/kokerqualizer/releases) and verify it against `SHA256SUMS.txt`.
 
-> **Upgrading:** v2.0.19 is signed with the `CN=Buddy apps` release key, same as v2.0.3, so v2.0.3 updates in place. v2.0.18 was signed with a CI debug key — if you are on v2.0.18 and Android reports an update-incompatible error, export your presets in-app first, uninstall v2.0.18, then install v2.0.19.
+> **Upgrading:** v2.0.20 is signed with the `CN=Buddy apps` release key, same as v2.0.3, so v2.0.3 updates in place. v2.0.18 was signed with a CI debug key — if you are on v2.0.18 and Android reports an update-incompatible error, export your presets in-app first, uninstall v2.0.18, then install v2.0.20.
 
 ## Screenshots
 
@@ -34,7 +34,7 @@ store, sleep timer, overlays and Health Check report through `KokerLog`. `MainAc
 deck composition root across dedicated controllers, and the drawer's `DrawerPanels.Host` callback
 surface stays in the activity by design.
 
-See [CHANGELOG.md](CHANGELOG.md) for current 2.0.19 release notes and [docs/RELEASE-2.0.3.md](docs/RELEASE-2.0.3.md)
+See [CHANGELOG.md](CHANGELOG.md) for current 2.0.20 release notes and [docs/RELEASE-2.0.3.md](docs/RELEASE-2.0.3.md)
 for baseline upgrade notes.
 
 ## Features
@@ -69,7 +69,7 @@ for baseline upgrade notes.
 
 ## Installation (Standalone APK)
 
-1. Download `kokerqualizer-2.0.19.apk` (or the latest `kokerqualizer-<version>.apk`) from the [GitHub Releases](https://github.com/StallionNz/kokerqualizer/releases) page.
+1. Download `kokerqualizer-2.0.20.apk` (or the latest `kokerqualizer-<version>.apk`) from the [GitHub Releases](https://github.com/StallionNz/kokerqualizer/releases) page.
 2. Open the APK on any Android 9+ device and allow installation from your browser or file manager if prompted.
 3. Verify the APK integrity against `SHA256SUMS.txt` attached to the release.
 4. *(Samsung tip)* Turn off Samsung's built-in **Dolby Atmos / Equalizer** in Android Sound settings if it competes with Kokerqualizer, and open **Audio Health Check** inside the app to enable optional permissions (Mic for live visualizer, Bluetooth for car auto-start, Appear on top for the 3D orb, Notification access for song skip).
@@ -105,7 +105,7 @@ through 16.
 <!-- versions:start -->
 | | |
 |---|---|
-| Version | 2.0.19 (`versionCode` 73) |
+| Version | 2.0.20 (`versionCode` 74) |
 | Min SDK | 28 |
 | Target SDK | 36 |
 | Compile SDK | 36 |

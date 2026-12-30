@@ -5,7 +5,7 @@ item below is a link to the finding that justifies it — nothing here is invent
 
 | | |
 |---|---|
-| Current release | 2.0.19 (`versionCode` 73) |
+| Current release | 2.0.20 (`versionCode` 74) |
 | Basis | 40 audit findings (2026-12-04), 7 follow-up findings (2026-12-05), and 110 v2.0.18 findings (2026-12-28) |
 | Dates | Deliberately none. Milestones are ordered, not scheduled |
 

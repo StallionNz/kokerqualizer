@@ -68,4 +68,4 @@ intentional and is worth defending in review — see the constraints section of
 
 ## Certificate fingerprint
 
-Verify downloads with `apksigner verify --print-certs`. Release certificate (`CN=Buddy apps`, same key as v2.0.3 and v2.0.19) SHA-256 fingerprint: `4c0742fb43f23cbada9f137f311eb84f29ba31a26362b4d0eb660f8088f68486`. Note v2.0.18 was signed with a different CI debug key.
+Verify downloads with `apksigner verify --print-certs`. Release certificate (`CN=Buddy apps`, same key as v2.0.3 and v2.0.20) SHA-256 fingerprint: `4c0742fb43f23cbada9f137f311eb84f29ba31a26362b4d0eb660f8088f68486`. Note v2.0.18 was signed with a different CI debug key.
