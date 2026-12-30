@@ -730,7 +730,7 @@ public class EqEngine {
             if (Math.abs(peqGains[k]) < 0.05f) continue;
             double fc = Math.max(POST_EQ_MIN_HZ, freqs[k]);
             double q = Math.max(0.4, qs[k]);
-            double half = 0.55 / q;
+            double half = EqMath.peakingHalfBandwidthOctaves((float) q); // batch 6: RBJ half-gain width
             float lo = (float) Math.max(POST_EQ_MIN_HZ, fc * Math.pow(2.0, -half));
             float hi = (float) Math.min(POST_EQ_MAX_HZ, fc * Math.pow(2.0, half));
             if (hi < lo + 1f) hi = Math.min(POST_EQ_MAX_HZ, lo + 1f);
@@ -994,8 +994,11 @@ public class EqEngine {
                 0f, 100f);
         lastMbcAmount = mbcAmt;
         // Batch 3 gain budget (audible: extreme stacks get quieter, ceiling honest).
+        float mbcFracBudget = mbcAmt / 100f;
         float budgetTrimDb = EqStore.gainBudgetTrimDb(maxPeak,
-                p.preampDb + hwyPre + speedPre + autoCompDb, (mbcAmt / 100f) * 2.8f);
+                p.preampDb + hwyPre + speedPre + autoCompDb,
+                EqMath.mbcMakeupDb(mbcFracBudget, 2.8f, 1.4f + mbcFracBudget * 3.2f,
+                        -10f - mbcFracBudget * 14f));
         float baseGainL = EqStore.clamp(p.preampDb + hwyPre + speedPre + autoCompDb + budgetTrimDb + leftBalDb + dynRamp, -48f, 15f);
         float baseGainR = EqStore.clamp(p.preampDb + hwyPre + speedPre + autoCompDb + budgetTrimDb + rightBalDb + dynRamp, -48f, 15f);
 
@@ -1052,19 +1055,15 @@ public class EqEngine {
                             DynamicsProcessing.MbcBand mb = dp.getMbcBandByChannelIndex(ch, m);
                             mb.setEnabled(mbcOn);
                             if (mbcOn) {
-                                if (m == 0) {
-                                    mb.setRatio(1.4f + mbcFrac * 3.2f);
-                                    mb.setThreshold(-10f - mbcFrac * 14f);
-                                    mb.setPostGain(mbcFrac * 2.8f);
-                                } else if (m == 1) {
-                                    mb.setRatio(1.25f + mbcFrac * 2.2f);
-                                    mb.setThreshold(-12f - mbcFrac * 12f);
-                                    mb.setPostGain(mbcFrac * 2.2f);
-                                } else {
-                                    mb.setRatio(1.3f + mbcFrac * 2.4f);
-                                    mb.setThreshold(-14f - mbcFrac * 12f);
-                                    mb.setPostGain(mbcFrac * 2.0f);
-                                }
+                                float mbcRatio = m == 0 ? 1.4f + mbcFrac * 3.2f
+                                        : (m == 1 ? 1.25f + mbcFrac * 2.2f : 1.3f + mbcFrac * 2.4f);
+                                float mbcThreshold = m == 0 ? -10f - mbcFrac * 14f
+                                        : (m == 1 ? -12f - mbcFrac * 12f : -14f - mbcFrac * 12f);
+                                float maxMakeup = m == 0 ? 2.8f : (m == 1 ? 2.2f : 2.0f);
+                                mb.setRatio(mbcRatio);
+                                mb.setThreshold(mbcThreshold);
+                                // Batch 6: makeup trimmed to expected gain reduction.
+                                mb.setPostGain(EqMath.mbcMakeupDb(mbcFrac, maxMakeup, mbcRatio, mbcThreshold));
                                 mb.setKneeWidth(6f + mbcFrac * 4f);
                             }
                             dp.setMbcBandByChannelIndex(ch, m, mb);

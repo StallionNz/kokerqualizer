@@ -392,6 +392,26 @@ public class KokerUnitTests {
         checkClose("EqMath budget matches delegate", EqMath.gainBudgetTrimDb(18f, 12f, 2.8f),
                 EqStore.gainBudgetTrimDb(18f, 12f, 2.8f), 0.0001f);
         checkClose("EqMath log2Hz NaN propagates", Float.isNaN(EqMath.log2Hz(Float.NaN)) ? 1f : 0f, 1f, 0.0001f);
+        // Batch 6 DSP: true RBJ peaking-biquad PEQ response.
+        checkClose("PEQ bell exact gain at centre", EqMath.peakingBellGainDb(1000f, 1000f, 6f, 1f), 6f, 0.01f);
+        checkClose("PEQ bell exact cut at centre", EqMath.peakingBellGainDb(1000f, 1000f, -6f, 1f), -6f, 0.01f);
+        checkClose("PEQ bell one octave up Q1", EqMath.peakingBellGainDb(2000f, 1000f, 6f, 1f), 1.87f, 0.05f);
+        check("PEQ high-Q bell is narrower than low-Q",
+                EqMath.peakingBellGainDb(2000f, 1000f, 6f, 4f)
+                        < EqMath.peakingBellGainDb(2000f, 1000f, 6f, 0.7f));
+        check("PEQ notch tail is clean four octaves away",
+                Math.abs(EqMath.peakingBellGainDb(2000f, 125f, -8f, 4f)) < 0.05f);
+        checkClose("PEQ bell NaN safe", EqMath.peakingBellGainDb(Float.NaN, 1000f, 6f, 1f), 0f, 0.0001f);
+        checkClose("PEQ half-bandwidth Q1", EqMath.peakingHalfBandwidthOctaves(1f), 0.694f, 0.01f);
+        // Batch 6 MBC makeup: trimmed to expected GR, never above the old linear makeup.
+        checkClose("MBC makeup zero when reference below threshold",
+                EqMath.mbcMakeupDb(0.1f, 2.8f, 1.72f, -11.4f), 0f, 0.0001f);
+        checkClose("MBC makeup trimmed at low punch",
+                EqMath.mbcMakeupDb(0.3f, 2.8f, 2.36f, -14.2f), 0.634f, 0.01f);
+        checkClose("MBC makeup unchanged at full punch",
+                EqMath.mbcMakeupDb(1f, 2.8f, 4.6f, -24f), 2.8f, 0.0001f);
+        check("MBC makeup never exceeds old linear makeup",
+                EqMath.mbcMakeupDb(0.5f, 2.2f, 2.35f, -18f) <= 0.5f * 2.2f + 0.0001f);
     }
 
     // 11. Fallback band mapping (audit P2-7)

@@ -2623,16 +2623,11 @@ public class EqStore {
         float[] gains = normalizePeqGains(p.peqGains);
         float[] qs = normalizePeqQ(p.peqQ);
         double total = 0.0;
-        double log2 = Math.log(2.0);
         for (int k = 0; k < PEQ_BANDS; k++) {
             float g = gains[k];
             if (Math.abs(g) < 0.05f) continue;
-            double fc = Math.max(20.0, freqs[k]);
-            double q = Math.max(0.4, qs[k]);
-            double octDist = Math.log(freqHz / fc) / log2;
-            double halfBw = 0.55 / q;
-            double weight = 1.0 / (1.0 + Math.pow(octDist / halfBw, 2.0));
-            total += g * weight;
+            // Batch 6: true RBJ peaking-biquad magnitude, standard Q (was Lorentzian).
+            total += EqMath.peakingBellGainDb(freqHz, Math.max(20f, freqs[k]), g, qs[k]);
         }
         return clamp((float) total, -18f, 18f);
     }

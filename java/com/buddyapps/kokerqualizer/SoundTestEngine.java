@@ -38,7 +38,8 @@ public class SoundTestEngine {
         void onStopped();
     }
 
-    private static final int SAMPLE_RATE = 44100;
+    private static final int FALLBACK_SAMPLE_RATE = 48000;
+    private final int sampleRate;
     private final AudioManager audioManager;
     private final AudioAttributes audioAttributes;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -62,12 +63,30 @@ public class SoundTestEngine {
     public SoundTestEngine(Context context) {
         audioManager = (AudioManager) context.getApplicationContext()
                 .getSystemService(Context.AUDIO_SERVICE);
+        // Batch 6: run at the device's native output rate (usually 48 kHz) instead of
+        // forcing 44.1 kHz through the platform resampler, which can soften/alias
+        // high-frequency test tones and sweeps.
+        sampleRate = resolveNativeSampleRate(audioManager);
         audioAttributes = new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                 .build();
     }
 
+    static int resolveNativeSampleRate(AudioManager manager) {
+        try {
+            if (manager != null) {
+                String raw = manager.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE);
+                if (raw != null) {
+                    int rate = Integer.parseInt(raw.trim());
+                    if (rate >= 8000 && rate <= 192000) return rate;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return FALLBACK_SAMPLE_RATE;
+    }
+
+    public int getSampleRate() { return sampleRate; }
     public void setMode(int mode) { this.mode = mode; }
     public int getMode() { return mode; }
     public void setTargetFreqHz(float hz) { this.targetFreqHz = Math.max(20f, Math.min(20000f, hz)); }
@@ -153,8 +172,9 @@ public class SoundTestEngine {
     }
 
     private void runLoop() {
+        final int sampleRateHz = sampleRate;
         int minBuf = AudioTrack.getMinBufferSize(
-                SAMPLE_RATE,
+                sampleRateHz,
                 AudioFormat.CHANNEL_OUT_STEREO,
                 AudioFormat.ENCODING_PCM_16BIT);
         int bufBytes = Math.max(minBuf, 4096);
@@ -191,7 +211,7 @@ public class SoundTestEngine {
                     .setAudioAttributes(audioAttributes)
                     .setAudioFormat(new AudioFormat.Builder()
                             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(SAMPLE_RATE)
+                            .setSampleRate(sampleRateHz)
                             .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                             .build())
                     .setBufferSizeInBytes(bufBytes)
@@ -238,15 +258,15 @@ public class SoundTestEngine {
                         b6 = white * 0.115926;
                     } else {
                         if (m == MODE_SUB_SWEEP) {
-                            sweepPos += 1.0 / (SAMPLE_RATE * 6.0); // 6 sec sweep 20..120 Hz
+                            sweepPos += 1.0 / (sampleRateHz * 6.0); // 6 sec sweep 20..120 Hz
                             if (sweepPos >= 1.0) sweepPos -= 1.0;
                             freq = (float) (20.0 * Math.pow(120.0 / 20.0, sweepPos));
                         } else if (m == MODE_FULL_SWEEP) {
-                            sweepPos += 1.0 / (SAMPLE_RATE * 10.0); // 10 sec sweep 20..16000 Hz
+                            sweepPos += 1.0 / (sampleRateHz * 10.0); // 10 sec sweep 20..16000 Hz
                             if (sweepPos >= 1.0) sweepPos -= 1.0;
                             freq = (float) (20.0 * Math.pow(16000.0 / 20.0, sweepPos));
                         }
-                        phase += (2.0 * Math.PI * freq) / SAMPLE_RATE;
+                        phase += (2.0 * Math.PI * freq) / sampleRateHz;
                         if (phase > 2.0 * Math.PI) phase -= 2.0 * Math.PI;
                         sample = Math.sin(phase);
                     }
@@ -311,15 +331,15 @@ public class SoundTestEngine {
                             b6 = white * 0.115926;
                         } else {
                             if (m == MODE_SUB_SWEEP) {
-                                sweepPos += 1.0 / (SAMPLE_RATE * 6.0);
+                                sweepPos += 1.0 / (sampleRateHz * 6.0);
                                 if (sweepPos >= 1.0) sweepPos -= 1.0;
                                 freq = (float) (20.0 * Math.pow(120.0 / 20.0, sweepPos));
                             } else if (m == MODE_FULL_SWEEP) {
-                                sweepPos += 1.0 / (SAMPLE_RATE * 10.0);
+                                sweepPos += 1.0 / (sampleRateHz * 10.0);
                                 if (sweepPos >= 1.0) sweepPos -= 1.0;
                                 freq = (float) (20.0 * Math.pow(16000.0 / 20.0, sweepPos));
                             }
-                            phase += (2.0 * Math.PI * freq) / SAMPLE_RATE;
+                            phase += (2.0 * Math.PI * freq) / sampleRateHz;
                             if (phase > 2.0 * Math.PI) phase -= 2.0 * Math.PI;
                             sample = Math.sin(phase);
                         }

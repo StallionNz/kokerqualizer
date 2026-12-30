@@ -4,6 +4,11 @@ All notable changes to **Kokerqualizer** are documented in this file.
 
 ## [Unreleased]
 
+### Audit batch 6 — DSP (2026-12-30)
+- Parametric EQ bells now use the true RBJ peaking-biquad magnitude response with standard Q (`EqMath.peakingBellGainDb`, 48 kHz reference) instead of a Lorentzian approximation; PostEq span bracketing uses the RBJ half-gain bandwidth. Audible: bells are exact at the centre, a little wider near it, and cleaner in distant bands.
+- MBC makeup gain is trimmed to half the gain reduction expected at a -12 dBFS reference (never above the previous linear makeup; full punch unchanged), and the gain budget now accounts for the actual trimmed makeup. Audible: low punch settings lift quiet passages less and load the limiter less.
+- SoundTest runs at the device's native output sample rate (`PROPERTY_OUTPUT_SAMPLE_RATE`, 48 kHz fallback) instead of forcing 44.1 kHz through the platform resampler.
+
 ### Audit batch 5 (2026-12-30)
 - `tools/secret-scan.sh`: tracked-file secret-pattern scan (private keys, common token shapes) with synthetic self-test proving the guard catches a planted shape; fixed grep pattern starting with `-` being parsed as an option.
 - Widget action token compared in constant time (`MessageDigest.isEqual`) instead of `String.equals`.
