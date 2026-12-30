@@ -1417,10 +1417,10 @@ public class KokerUnitTests {
                 orb.contains("auroraColorAt(") && orb.contains("EqStore.orbThemeColor("));
     }
 
-    // OLED Themes (6 palettes) + theme accent lock + Deck card show/hide & safe reorder.
+    // Themes (6 OLED + Daylight light, batch 7) + theme accent lock + Deck card show/hide & safe reorder.
     private static void oledThemesAndDeckLayout() throws Exception {
-        check("6 OLED themes defined with matching labels",
-                EqStore.THEME_COUNT == 6 && EqStore.THEME_LABELS.length == EqStore.THEME_COUNT);
+        check("7 themes defined with matching labels",
+                EqStore.THEME_COUNT == 7 && EqStore.THEME_LABELS.length == EqStore.THEME_COUNT);
         for (int i = 0; i < EqStore.THEME_COUNT; i++) {
             int[] pal = EqStore.themePalette(i);
             check("themePalette(" + i + ") returns 8 non-zero ARGB entries",
@@ -1464,7 +1464,7 @@ public class KokerUnitTests {
 
         String panel = readSource(new File("java/com/buddyapps/kokerqualizer/RoutingAndSettingsPanels.java"));
         check("Settings exposes OLED theme picker and Deck layout switches",
-                panel.contains("OLED Theme & Deck Layout")
+                panel.contains("R.string.theme_card_title")
                         && panel.contains("Lock theme accent color (override preset colors)")
                         && panel.contains("Put EQ Deck above YouTube Player")
                         && panel.contains("Show YouTube Player card on Deck")
