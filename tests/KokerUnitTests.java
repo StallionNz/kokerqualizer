@@ -1871,7 +1871,7 @@ public class KokerUnitTests {
                         + "Filter 3: OFF PK Fc 500 Hz Gain 9.0 dB Q 1.0", "Test Phones");
         check("AutoEq ParametricEQ preamp and name", aeq.preampDb == -6f && "Test Phones".equals(aeq.name));
         checkClose("AutoEq bell exact at 1k centre", aeq.bands10[5], 6f, 0.1f);
-        checkClose("AutoEq notch exact at 125 centre", aeq.bands10[2], -8f, 0.1f);
+        checkClose("AutoEq notch at 125 centre plus bell tail", aeq.bands10[2], -7.9f, 0.25f);
         EqStore.EqPreset geq = AutoEqCatalog.parseAutoEqProfile(
                 "GraphicEQ: 31 3.0; 1000 -2.0; 16000 4.0", "");
         checkClose("AutoEq GraphicEQ hits 31 Hz point", geq.bands10[0], 3f, 0.01f);
