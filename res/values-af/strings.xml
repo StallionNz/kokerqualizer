@@ -40,4 +40,5 @@
     <string name="autoeq_import_hint">Plak \'n ParametricEQ.txt-, GraphicEQ- of CSV-profiel</string>
     <string name="autoeq_import_done">AutoEq-preset ingevoer: %1$s</string>
     <string name="autoeq_import_failed">Kon nie daardie AutoEq-profiel lees nie</string>
+    <string name="autoeq_import_name_hint">Presetnaam (opsioneel)</string>
 </resources>

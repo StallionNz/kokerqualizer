@@ -22,8 +22,12 @@ public class UiStyle {
     public static volatile int TEXT_SECONDARY = 0xFF94A3B8;
     public static volatile int TEXT_MUTED = 0xFF94A3B8;
     public static volatile int ACCENT_GREEN = 0xFF39FF14;
+    public static volatile int CURRENT_THEME = EqStore.THEME_AMOLED_NEON;
+
+    public static boolean isLightShell() { return EqStore.isLightTheme(CURRENT_THEME); }
 
     public static void applyTheme(int theme) {
+        CURRENT_THEME = theme;
         int[] pal = EqStore.themePalette(theme);
         BG_AMOLED = pal[0];
         SURFACE_CARD = pal[1];
@@ -36,7 +40,7 @@ public class UiStyle {
     }
 
     public static int resolveAccent(EqStore.Settings s, EqStore.EqPreset p) {
-        return EqStore.resolveThemeAccent(s, p);
+        return EqStore.readableAccent(EqStore.resolveThemeAccent(s, p), isLightShell());
     }
 
     public static int dp(Context c, float v) {
@@ -75,6 +79,7 @@ public class UiStyle {
 
     public static void stylePill(Context c, TextView tv, boolean active, int accentColor) {
         if (active) {
+            accentColor = EqStore.readableAccent(accentColor, isLightShell());
             tv.setTextColor(accentColor);
             tv.setBackground(roundRect(
                     EqStore.withAlpha(accentColor, 42),

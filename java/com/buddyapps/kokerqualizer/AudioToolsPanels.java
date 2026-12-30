@@ -919,7 +919,7 @@ class AudioToolsPanels {
         }
         navRow.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
 
-        TextView restart = UiStyle.makePill(ctx, "↺ Restart", false, 0xFF94A3B8);
+        TextView restart = UiStyle.makePill(ctx, "↺ Restart", false, UiStyle.TEXT_MUTED);
         restart.setOnClickListener(v -> {
             ste.stop();
             stepRef[0] = 0;

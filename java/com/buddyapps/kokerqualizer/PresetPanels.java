@@ -458,6 +458,66 @@ class PresetPanels {
                 .show();
     }
 
+    private static void showAutoEqImportDialog(Context ctx, EqStore store, DrawerPanels.Host host) {
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = UiStyle.dp(ctx, 16);
+        box.setPadding(pad, pad, pad, pad);
+
+        EditText nameEt = new EditText(ctx);
+        nameEt.setHint(R.string.autoeq_import_name_hint);
+        nameEt.setTextColor(UiStyle.TEXT_PRIMARY);
+        nameEt.setHintTextColor(UiStyle.TEXT_MUTED);
+        nameEt.setSingleLine(true);
+        box.addView(nameEt);
+
+        EditText et = new EditText(ctx);
+        et.setHint(R.string.autoeq_import_hint);
+        et.setTextColor(UiStyle.TEXT_PRIMARY);
+        et.setHintTextColor(UiStyle.TEXT_MUTED);
+        et.setMinLines(6);
+        et.setGravity(Gravity.TOP | Gravity.START);
+        et.setBackground(UiStyle.roundRect(UiStyle.SURFACE_CARD, UiStyle.BORDER_SUBTLE,
+                UiStyle.dp(ctx, 1), UiStyle.dp(ctx, 12)));
+        int ep = UiStyle.dp(ctx, 12);
+        et.setPadding(ep, ep, ep, ep);
+        LinearLayout.LayoutParams etLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        etLp.topMargin = UiStyle.dp(ctx, 10);
+        box.addView(et, etLp);
+        try {
+            ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null && cm.hasPrimaryClip() && cm.getPrimaryClip().getItemCount() > 0) {
+                CharSequence clip = cm.getPrimaryClip().getItemAt(0).getText();
+                if (clip != null) {
+                    String t = clip.toString();
+                    if (t.contains("Filter ") || t.contains("GraphicEQ") || t.contains("Preamp:")) et.setText(t);
+                }
+            }
+        } catch (Throwable ignored) {}
+
+        new AlertDialog.Builder(ctx)
+                .setTitle(R.string.autoeq_import_title)
+                .setView(box)
+                .setPositiveButton(R.string.dialog_import_apply, (d, w) -> {
+                    try {
+                        EqStore.EqPreset p = AutoEqCatalog.parseAutoEqProfile(
+                                et.getText().toString(), nameEt.getText().toString().trim());
+                        store.addOrUpdatePreset(p);
+                        store.setActivePreset(p.id);
+                        EqEngine.get(ctx).setAbFlatCompare(false);
+                        EqEngine.get(ctx).triggerSmoothRamp();
+                        EqService.startOrRefresh(ctx);
+                        KokerStatus.show(ctx, ctx.getString(R.string.autoeq_import_done, p.name));
+                        host.closePanel();
+                    } catch (Throwable t) {
+                        KokerStatus.showLong(ctx, R.string.autoeq_import_failed);
+                    }
+                })
+                .setNegativeButton(R.string.dialog_cancel, null)
+                .show();
+    }
+
     static View buildAutoEqPanel(Context ctx, DrawerPanels.Host host, String[] filterRef) {
         EqStore store = EqStore.get(ctx);
         EqStore.EqPreset active = store.getActivePreset();
@@ -465,6 +525,17 @@ class PresetPanels {
 
         LinearLayout wrap = new LinearLayout(ctx);
         wrap.setOrientation(LinearLayout.VERTICAL);
+
+        // Batch 8: paste-import (ParametricEQ.txt / GraphicEQ / CSV).
+        TextView importBtn = UiStyle.makePill(ctx, ctx.getString(R.string.autoeq_import_title), true, accent);
+        importBtn.setOnClickListener(v -> {
+            UiStyle.hapticTick(v, ctx);
+            showAutoEqImportDialog(ctx, store, host);
+        });
+        LinearLayout.LayoutParams impLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        impLp.bottomMargin = UiStyle.dp(ctx, 12);
+        wrap.addView(importBtn, impLp);
 
         LinearLayout searchRow = new LinearLayout(ctx);
         searchRow.setOrientation(LinearLayout.HORIZONTAL);

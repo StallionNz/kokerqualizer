@@ -1883,6 +1883,13 @@ public class KokerUnitTests {
         try { AutoEqCatalog.parseAutoEqProfile("hello world", "x"); }
         catch (IllegalArgumentException expected) { aeqRejected = true; }
         check("AutoEq garbage profile rejected", aeqRejected);
+        // Batch 8: Daylight readable accent.
+        int neon = EqStore.readableAccent(0xFF39FF14, true);
+        check("Daylight neon accent darkened to AA on white",
+                1.05 / (EqStore.relativeLuminance(neon) + 0.05) >= 4.5);
+        check("Dark shell accent unchanged", EqStore.readableAccent(0xFF39FF14, false) == 0xFF39FF14);
+        check("Daylight already-dark accent unchanged",
+                EqStore.readableAccent(0xFF15803D, true) == 0xFF15803D);
     }
 
     private static double wcagContrast(int fg, int bg) {

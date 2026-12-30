@@ -140,7 +140,7 @@ final class ParametricEqController {
         });
         hdr.addView(togglePill, UiStyle.wrapLp(UiStyle.dp(ctx, 6), 0));
 
-        resetPill = UiStyle.makePill(ctx, "Reset", false, 0xFF94A3B8);
+        resetPill = UiStyle.makePill(ctx, "Reset", false, UiStyle.TEXT_MUTED);
         resetPill.setTextSize(10f);
         resetPill.setPadding(UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4), UiStyle.dp(ctx, 8), UiStyle.dp(ctx, 4));
         resetPill.setContentDescription("Reset all Parametric EQ bands to 0 dB");
@@ -284,7 +284,7 @@ final class ParametricEqController {
                 ? "Hide Parametric EQ band editor"
                 : "Show Parametric EQ band editor");
         UiStyle.stylePill(ctx, expandPill, expanded, accent);
-        UiStyle.stylePill(ctx, resetPill, false, 0xFF94A3B8);
+        UiStyle.stylePill(ctx, resetPill, false, UiStyle.TEXT_MUTED);
 
         float[] freqs = EqStore.normalizePeqFreqs(p.peqFreqs);
         float[] gains = EqStore.normalizePeqGains(p.peqGains);

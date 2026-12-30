@@ -4,6 +4,10 @@ All notable changes to **Kokerqualizer** are documented in this file.
 
 ## [Unreleased]
 
+### Audit batch 8 (2026-12-30)
+- AutoEq paste-import UI wired: import button at the top of the AutoEq panel, dialog with optional preset name, clipboard prefill for ParametricEQ/GraphicEQ text, applies and activates the imported preset; failure keeps the current preset.
+- Daylight literal sweep (safe parts): preset neon accents are darkened to WCAG AA on the light shell (`EqStore.readableAccent`, dark shells unchanged), UiStyle tracks the current theme, hardcoded muted-grey pill accents replaced with the theme token. Canvas/visualizer panels still keep dark colours by design; on-device screenshot pass still recommended.
+
 ### Audit batch 7 — features (2026-12-30)
 - Daylight light theme (theme 7): light shell palette with WCAG AA text/accent on white cards; visualizer/knob canvases keep dark panels. Existing themes and saved settings unchanged.
 - AutoEq import parser (`AutoEqCatalog.parseAutoEqProfile`): pasted ParametricEQ.txt filters (sampled with the true RBJ bell response at the 10 ISO centres), GraphicEQ and plain CSV points (log-frequency interpolated), preamp support, gain clamping and input caps. UI paste flow to follow.

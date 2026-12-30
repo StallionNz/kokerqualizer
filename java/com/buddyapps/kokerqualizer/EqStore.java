@@ -249,6 +249,38 @@ public class EqStore {
         return theme == THEME_DAYLIGHT;
     }
 
+    /** Relative luminance (WCAG) of an opaque ARGB colour, 0..1. */
+    public static double relativeLuminance(int argb) {
+        double r = channelLinear((argb >> 16) & 0xFF);
+        double g = channelLinear((argb >> 8) & 0xFF);
+        double b = channelLinear(argb & 0xFF);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+
+    private static double channelLinear(int v) {
+        double c = v / 255.0;
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    }
+
+    /**
+     * Batch 8 (Daylight sweep): preset accents are neon tuned for dark
+     * shells and fail contrast on white. Darken in steps until the accent
+     * reaches ~4.5:1 against a light background; dark shells unchanged.
+     */
+    public static int readableAccent(int accent, boolean lightShell) {
+        if (!lightShell || accent == 0) return accent;
+        int a = accent | 0xFF000000;
+        for (int i = 0; i < 24; i++) {
+            double ratio = 1.05 / (relativeLuminance(a) + 0.05);
+            if (ratio >= 4.5) return a;
+            int r = (int) (((a >> 16) & 0xFF) * 0.82f);
+            int g = (int) (((a >> 8) & 0xFF) * 0.82f);
+            int b = (int) ((a & 0xFF) * 0.82f);
+            a = 0xFF000000 | (r << 16) | (g << 8) | b;
+        }
+        return a;
+    }
+
     /** Resolve live accent: theme override wins when enabled, otherwise preset accent. */
     public static int resolveThemeAccent(Settings s, EqPreset p) {
         int theme = s != null ? s.appTheme : THEME_AMOLED_NEON;
