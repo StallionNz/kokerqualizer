@@ -219,4 +219,107 @@ public class AutoEqCatalog {
         }
         return p;
     }
+
+    /**
+     * AutoEq import (batch 7): parse a pasted AutoEq / ParametricEQ.txt /
+     * GraphicEQ profile into a preset. Supported lines:
+     *   Preamp: -6.0 dB
+     *   Filter 1: ON PK Fc 105 Hz Gain -3.2 dB Q 0.70   (also LSC/HSC, Fc in kHz)
+     *   GraphicEQ: 20 -1.5; 25 -2.0; ... 20000 1.0
+     *   plain CSV rows: frequency,gain[,q]
+     * PK/LSC/HSC filters are sampled with the true RBJ bell response at the
+     * 10 ISO centres; GraphicEQ/CSV points are log-frequency interpolated.
+     * Gains clamp to +/-MAX_GAIN_DB; preamp clamps to -12..+12 dB.
+     * Input is capped (64 KiB, 64 filters) and never executed or fetched.
+     */
+    public static EqStore.EqPreset parseAutoEqProfile(String text, String fallbackName) {
+        if (text == null || text.trim().isEmpty() || text.length() > 65536) {
+            throw new IllegalArgumentException("Empty or oversized AutoEq profile");
+        }
+        float preamp = 0f;
+        java.util.List<float[]> filters = new ArrayList<>(); // fc, gain, q
+        java.util.List<float[]> points = new ArrayList<>();  // freq, gain
+        for (String raw : text.split("\\r?\\n")) {
+            String line = raw.trim();
+            if (line.isEmpty() || line.startsWith("#") || line.startsWith("//")) continue;
+            String lower = line.toLowerCase(java.util.Locale.ROOT);
+            try {
+                if (lower.startsWith("preamp")) {
+                    preamp = EqStore.clamp(firstNumber(line), -12f, 12f);
+                } else if (lower.startsWith("filter")) {
+                    if (lower.contains(" off")) continue;
+                    float fc = numberAfter(line, "fc");
+                    if (lower.contains("khz")) fc *= 1000f;
+                    float gain = numberAfter(line, "gain");
+                    float q = 0.7071f;
+                    try { q = numberAfter(line, " q "); } catch (Exception ignored) { }
+                    if (fc >= 10f && fc <= 24000f && filters.size() < 64) {
+                        filters.add(new float[]{fc,
+                                EqStore.clamp(gain, -EqStore.MAX_GAIN_DB, EqStore.MAX_GAIN_DB),
+                                EqStore.clamp(q, 0.1f, 18f)});
+                    }
+                } else if (lower.startsWith("graphiceq")) {
+                    String body = line.substring(line.indexOf(':') + 1);
+                    for (String pair : body.split(";")) {
+                        String[] xy = pair.trim().split("\\s+");
+                        if (xy.length >= 2) addPoint(points, xy[0], xy[1]);
+                    }
+                } else if (line.contains(",")) {
+                    String[] xy = line.split(",");
+                    if (xy.length >= 2) addPoint(points, xy[0], xy[1]);
+                }
+            } catch (NumberFormatException ignored) {
+                // Skip malformed lines; a profile with no usable data fails below.
+            }
+        }
+        if (filters.isEmpty() && points.size() < 2) {
+            throw new IllegalArgumentException("No AutoEq filters or points found");
+        }
+        EqStore.EqPreset p = new EqStore.EqPreset();
+        p.id = "aeq_" + UUID.randomUUID().toString().substring(0, 8);
+        String clean = fallbackName == null ? "" : fallbackName.replaceAll("[\\r\\n\\t]+", " ").trim();
+        p.name = clean.isEmpty() ? "AutoEq Import" : clean;
+        p.accentColor = EqStore.DEFAULT_ACCENT;
+        p.builtIn = false;
+        p.tags = "#AutoEQ #Imported";
+        p.notes = "Imported AutoEq profile (" + filters.size() + " filters, "
+                + points.size() + " points, preamp " + preamp + " dB)";
+        p.preampDb = preamp;
+        for (int i = 0; i < 10; i++) {
+            float fc = EqStore.ISO_CENTERS[i];
+            float gain = 0f;
+            for (float[] f : filters) gain += EqMath.peakingBellGainDb(fc, f[0], f[1], f[2]);
+            if (!points.isEmpty()) {
+                float[] pf = new float[points.size()];
+                float[] pg = new float[points.size()];
+                for (int j = 0; j < points.size(); j++) { pf[j] = points.get(j)[0]; pg[j] = points.get(j)[1]; }
+                gain += EqStore.interpolateGainAt(pg, pf, fc);
+            }
+            p.bands10[i] = EqStore.clamp(gain, -EqStore.MAX_GAIN_DB, EqStore.MAX_GAIN_DB);
+        }
+        p.bands15 = EqStore.resample10To15(p.bands10);
+        return p;
+    }
+
+    private static void addPoint(java.util.List<float[]> points, String f, String g) {
+        float freq = Float.parseFloat(f.trim());
+        float gain = Float.parseFloat(g.trim());
+        if (freq >= 10f && freq <= 24000f && points.size() < 512
+                && !Float.isNaN(gain) && !Float.isInfinite(gain)) {
+            points.add(new float[]{freq, EqStore.clamp(gain, -EqStore.MAX_GAIN_DB, EqStore.MAX_GAIN_DB)});
+        }
+    }
+
+    private static float firstNumber(String line) {
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("-?\\d+(?:\\.\\d+)?").matcher(line);
+        if (!m.find()) throw new NumberFormatException("no number");
+        return Float.parseFloat(m.group());
+    }
+
+    private static float numberAfter(String line, String key) {
+        int idx = line.toLowerCase(java.util.Locale.ROOT).indexOf(key);
+        if (idx < 0) throw new NumberFormatException("missing " + key);
+        return firstNumber(line.substring(idx + key.length()));
+    }
 }

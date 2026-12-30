@@ -1857,6 +1857,32 @@ public class KokerUnitTests {
             }
         }
         check("all 6 OLED themes meet WCAG AA >= 4.5:1 contrast for textMuted on cards", allContrastOk);
+        // Batch 7: Daylight light theme + AutoEq import.
+        int[] day = EqStore.themePalette(EqStore.THEME_DAYLIGHT);
+        check("Daylight is the only light theme", EqStore.isLightTheme(EqStore.THEME_DAYLIGHT)
+                && !EqStore.isLightTheme(EqStore.THEME_AMOLED_NEON)
+                && EqStore.THEME_COUNT == 7 && EqStore.THEME_LABELS.length == 7);
+        check("Daylight text meets WCAG AA on card and elev",
+                wcagContrast(day[4], day[1]) >= 4.5 && wcagContrast(day[6], day[1]) >= 4.5
+                        && wcagContrast(day[6], day[2]) >= 4.5 && wcagContrast(day[7], day[1]) >= 4.5);
+        EqStore.EqPreset aeq = AutoEqCatalog.parseAutoEqProfile(
+                "Preamp: -6.0 dB\nFilter 1: ON PK Fc 1000 Hz Gain 6.0 dB Q 1.0\n"
+                        + "Filter 2: ON PK Fc 125 Hz Gain -8.0 dB Q 4.0\n"
+                        + "Filter 3: OFF PK Fc 500 Hz Gain 9.0 dB Q 1.0", "Test Phones");
+        check("AutoEq ParametricEQ preamp and name", aeq.preampDb == -6f && "Test Phones".equals(aeq.name));
+        checkClose("AutoEq bell exact at 1k centre", aeq.bands10[5], 6f, 0.1f);
+        checkClose("AutoEq notch exact at 125 centre", aeq.bands10[2], -8f, 0.1f);
+        EqStore.EqPreset geq = AutoEqCatalog.parseAutoEqProfile(
+                "GraphicEQ: 31 3.0; 1000 -2.0; 16000 4.0", "");
+        checkClose("AutoEq GraphicEQ hits 31 Hz point", geq.bands10[0], 3f, 0.01f);
+        checkClose("AutoEq GraphicEQ hits 1k point", geq.bands10[5], -2f, 0.01f);
+        EqStore.EqPreset csv = AutoEqCatalog.parseAutoEqProfile("31,99\n16000,-99", "CSV");
+        check("AutoEq CSV gains clamp to max", csv.bands10[0] == EqStore.MAX_GAIN_DB
+                && csv.bands10[9] == -EqStore.MAX_GAIN_DB);
+        boolean aeqRejected = false;
+        try { AutoEqCatalog.parseAutoEqProfile("hello world", "x"); }
+        catch (IllegalArgumentException expected) { aeqRejected = true; }
+        check("AutoEq garbage profile rejected", aeqRejected);
     }
 
     private static double wcagContrast(int fg, int bg) {

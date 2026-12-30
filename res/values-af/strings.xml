@@ -33,4 +33,11 @@
         <item quantity="one">%1$d snit</item>
         <item quantity="other">%1$d snitte</item>
     </plurals>
+    <string name="theme_card_title">Tema &amp; Dek-uitleg</string>
+    <string name="theme_active">Aktiewe tema: %1$s</string>
+    <string name="theme_daylight">Daglig</string>
+    <string name="autoeq_import_title">Voer AutoEq-profiel in</string>
+    <string name="autoeq_import_hint">Plak \'n ParametricEQ.txt-, GraphicEQ- of CSV-profiel</string>
+    <string name="autoeq_import_done">AutoEq-preset ingevoer: %1$s</string>
+    <string name="autoeq_import_failed">Kon nie daardie AutoEq-profiel lees nie</string>
 </resources>

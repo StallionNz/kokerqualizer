@@ -276,4 +276,11 @@
         <item quantity="one">%1$d track</item>
         <item quantity="other">%1$d tracks</item>
     </plurals>
+    <string name="theme_card_title">Theme &amp; Deck Layout</string>
+    <string name="theme_active">Active theme: %1$s</string>
+    <string name="theme_daylight">Daylight</string>
+    <string name="autoeq_import_title">Import AutoEq profile</string>
+    <string name="autoeq_import_hint">Paste a ParametricEQ.txt, GraphicEQ or CSV profile</string>
+    <string name="autoeq_import_done">AutoEq preset imported: %1$s</string>
+    <string name="autoeq_import_failed">Could not read that AutoEq profile</string>
 </resources>

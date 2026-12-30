@@ -4,6 +4,11 @@ All notable changes to **Kokerqualizer** are documented in this file.
 
 ## [Unreleased]
 
+### Audit batch 7 — features (2026-12-30)
+- Daylight light theme (theme 7): light shell palette with WCAG AA text/accent on white cards; visualizer/knob canvases keep dark panels. Existing themes and saved settings unchanged.
+- AutoEq import parser (`AutoEqCatalog.parseAutoEqProfile`): pasted ParametricEQ.txt filters (sampled with the true RBJ bell response at the 10 ISO centres), GraphicEQ and plain CSV points (log-frequency interpolated), preamp support, gain clamping and input caps. UI paste flow to follow.
+- i18n: theme card title/active-theme and AutoEq import strings in English + Afrikaans.
+
 ### Audit batch 6 — DSP (2026-12-30)
 - Parametric EQ bells now use the true RBJ peaking-biquad magnitude response with standard Q (`EqMath.peakingBellGainDb`, 48 kHz reference) instead of a Lorentzian approximation; PostEq span bracketing uses the RBJ half-gain bandwidth. Audible: bells are exact at the centre, a little wider near it, and cleaner in distant bands.
 - MBC makeup gain is trimmed to half the gain reduction expected at a -12 dBFS reference (never above the previous linear makeup; full punch unchanged), and the gain budget now accounts for the actual trimmed makeup. Audible: low punch settings lift quiet passages less and load the limiter less.

@@ -790,14 +790,14 @@ class RoutingAndSettingsPanels {
         // OLED Theme & Deck Layout Card
         LinearLayout themeCard = DrawerPanels.makeCard(ctx, UiStyle.BORDER_SUBTLE);
         TextView thTitle = new TextView(ctx);
-        thTitle.setText("OLED Theme & Deck Layout");
+        thTitle.setText(R.string.theme_card_title);
         thTitle.setTextColor(UiStyle.TEXT_PRIMARY);
         thTitle.setTextSize(14f);
         thTitle.setTypeface(null, android.graphics.Typeface.BOLD);
         themeCard.addView(thTitle);
 
         TextView thSub = new TextView(ctx);
-        thSub.setText("Active theme: " + EqStore.THEME_LABELS[Math.max(0, Math.min(EqStore.THEME_COUNT - 1, s.appTheme))]);
+        thSub.setText(ctx.getString(R.string.theme_active, EqStore.THEME_LABELS[Math.max(0, Math.min(EqStore.THEME_COUNT - 1, s.appTheme))]));
         thSub.setTextColor(UiStyle.TEXT_MUTED);
         thSub.setTextSize(11.5f);
         thSub.setPadding(0, UiStyle.dp(ctx, 2), 0, UiStyle.dp(ctx, 8));

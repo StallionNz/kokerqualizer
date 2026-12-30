@@ -169,10 +169,11 @@ public class EqStore {
     public static final int THEME_STUDIO_AMBER = 3;
     public static final int THEME_CYBER_CYAN = 4;
     public static final int THEME_PURE_MONO = 5;
-    public static final int THEME_COUNT = 6;
+    public static final int THEME_DAYLIGHT = 6;
+    public static final int THEME_COUNT = 7;
 
     public static final String[] THEME_LABELS = {
-            "AMOLED Neon", "Pure OLED", "Night Red", "Studio Amber", "Cyber Cyan", "Pure Mono"
+            "AMOLED Neon", "Pure OLED", "Night Red", "Studio Amber", "Cyber Cyan", "Pure Mono", "Daylight"
     };
 
     // Parametric EQ (5 movable Freq/Gain/Q bell bands)
@@ -231,11 +232,21 @@ public class EqStore {
             case THEME_PURE_MONO:
                 return new int[]{0xFF000000, 0xFF0E0E10, 0xFF1A1A1E, 0xFF2E2E36,
                         0xFFFFFFFF, 0xFFB8B8C2, 0xFFA1A1B0, 0xFFE2E8F0};
+            case THEME_DAYLIGHT:
+                // Light shell (batch 7): AA text on white cards; accent darkened
+                // because neon green fails contrast on white. Canvas/visualizer
+                // panels keep their dark colours inside the light shell.
+                return new int[]{0xFFF6F7F9, 0xFFFFFFFF, 0xFFECEFF4, 0xFFCBD5E1,
+                        0xFF0F172A, 0xFF475569, 0xFF475569, 0xFF15803D};
             case THEME_AMOLED_NEON:
             default:
                 return new int[]{0xFF05060A, 0xFF0E1118, 0xFF161B26, 0xFF232B3D,
                         0xFFF1F5F9, 0xFF94A3B8, 0xFF94A3B8, 0xFF39FF14};
         }
+    }
+
+    public static boolean isLightTheme(int theme) {
+        return theme == THEME_DAYLIGHT;
     }
 
     /** Resolve live accent: theme override wins when enabled, otherwise preset accent. */
@@ -719,7 +730,7 @@ public class EqStore {
         public int orbFlickVertMode = 0;             // 0=PlayPause/ToggleEQ, 1=BassBoost/Highway, 2=Car/App
         public boolean orbLongPressEnabled = false;  // 0.6s hold shortcut on floating orb
         public int orbLongPressAction = ORB_LP_PLAY_PAUSE; // 0..4 long-press action
-        public int appTheme = THEME_AMOLED_NEON;     // 0..5 OLED theme palette
+        public int appTheme = THEME_AMOLED_NEON;     // 0..6 theme palette (6 = Daylight light)
         public boolean themeOverrideAccent = false;  // lock theme accent over preset accent colors
         public boolean deckShowYouTube = true;       // show YouTube player card on Deck
         public boolean deckShowPresetStrip = true;   // show quick preset strip on Deck
