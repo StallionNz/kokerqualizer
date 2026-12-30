@@ -1,10 +1,12 @@
 package com.buddyapps.kokerqualizer;
 
+import android.Manifest;
 import android.bluetooth.BluetoothA2dp;
 import android.bluetooth.BluetoothDevice;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.SystemClock;
 
@@ -83,6 +85,10 @@ public class BluetoothAndBootReceiver extends BroadcastReceiver {
     private void forwardBt(Context context, String serviceAction, BluetoothDevice dev) {
         // getAddress() and getName() both require BLUETOOTH_CONNECT on Android 12+;
         // the user can revoke it while a paired-device broadcast is in flight.
+        if (Build.VERSION.SDK_INT >= 31 && context.checkSelfPermission(
+                Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
         final String address;
         final String name;
         try {

@@ -249,7 +249,10 @@ class RoutingAndSettingsPanels {
             BluetoothManager bm = (BluetoothManager) ctx.getSystemService(Context.BLUETOOTH_SERVICE);
             BluetoothAdapter adapter = bm != null ? bm.getAdapter() : null;
             if (adapter != null) {
-                Set<BluetoothDevice> bonded = adapter.getBondedDevices();
+                Set<BluetoothDevice> bonded = (Build.VERSION.SDK_INT < 31
+                        || ctx.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
+                                == PackageManager.PERMISSION_GRANTED)
+                        ? adapter.getBondedDevices() : null;
                 if (bonded != null) {
                     for (BluetoothDevice d : bonded) {
                         String addr = d.getAddress();

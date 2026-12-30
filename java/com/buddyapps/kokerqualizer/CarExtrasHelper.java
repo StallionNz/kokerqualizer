@@ -247,6 +247,13 @@ public class CarExtrasHelper {
                     }
                 }
             };
+            if (appCtx.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+                    != PackageManager.PERMISSION_GRANTED) {
+                gpsActive = false;
+                locListener = null;
+                speedCallback = null;
+                return false;
+            }
             locMgr.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2500L, 5f, locListener, Looper.getMainLooper());
             gpsActive = true;
             return true;

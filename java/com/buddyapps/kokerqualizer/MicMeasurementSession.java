@@ -130,6 +130,11 @@ public final class MicMeasurementSession {
         try {
             // Inside the try so the finally block still clears running when stop() wins the race.
             if (cancelled || myRunId != runId) return;
+            if (appCtx.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                    != PackageManager.PERMISSION_GRANTED) {
+                fail(ERROR_PERMISSION, myRunId);
+                return;
+            }
             AudioAttributes mediaAttrs = new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)

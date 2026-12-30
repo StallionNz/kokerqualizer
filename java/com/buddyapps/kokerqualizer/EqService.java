@@ -1,5 +1,6 @@
 package com.buddyapps.kokerqualizer;
 
+import android.Manifest;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -11,6 +12,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.content.res.Configuration;
 import android.media.AudioDeviceCallback;
@@ -247,7 +249,10 @@ public class EqService extends Service {
                     .setAutoCancel(true)
                     .setContentIntent(pi)
                     .build();
-            nm.notify(CAR_MODE_NOTIF_ID, n);
+            if (Build.VERSION.SDK_INT < 33 || ctx.checkSelfPermission(
+                    Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+                nm.notify(CAR_MODE_NOTIF_ID, n);
+            }
         } catch (Throwable t) {
             KokerLog.w(TAG, "Car Mode notification failed", t);
         }
@@ -525,6 +530,10 @@ public class EqService extends Service {
     }
 
     private String safeBtAddress(BluetoothDevice dev) {
+        if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(
+                Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            return null;
+        }
         try { return dev == null ? null : dev.getAddress(); }
         catch (SecurityException e) {
             KokerLog.w(TAG, "Bluetooth address unavailable", e);
@@ -533,6 +542,10 @@ public class EqService extends Service {
     }
 
     private String safeDevName(BluetoothDevice dev) {
+        if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(
+                Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            return "Bluetooth Device";
+        }
         try {
             String n = dev.getName();
             return n != null ? n : "Bluetooth Device";
@@ -675,7 +688,13 @@ public class EqService extends Service {
         if (isForeground) {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             if (nm != null) {
-                try { nm.notify(NOTIF_ID, buildNotification()); } catch (Throwable t) {
+                try {
+                    if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(
+                            Manifest.permission.POST_NOTIFICATIONS)
+                            == PackageManager.PERMISSION_GRANTED) {
+                        nm.notify(NOTIF_ID, buildNotification());
+                    }
+                } catch (Throwable t) {
                     KokerLog.w(TAG, "notification update failed", t);
                 }
             }

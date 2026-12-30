@@ -6,6 +6,7 @@ All notable changes to **Kokerqualizer** are documented in this file.
 
 ### Audit batch 9 (2026-12-31)
 - Android Lint: `MissingPermission` is now blocking alongside `NewApi` in `tools/lint.sh`; the synthetic self-test carries one violation of each check and fails unless both are reported, so neither guard can silently analyse nothing.
+- MissingPermission triage: explicit call-site permission checks (location, microphone re-check in the measurement thread, notifications, Bluetooth connect) so revocation between an earlier check and the call is handled, not just caught.
 - `tools/secret-scan.sh` now runs at the start of every `build-apk.sh` build (so CI blocks on a secret shape; `KOKER_SKIP_SECRET_SCAN=1` opts out locally), and its self-test uses a private temp file instead of a fixed `/tmp` name.
 
 ## [2.0.20] — 2026-12-30 (versionCode 74)
