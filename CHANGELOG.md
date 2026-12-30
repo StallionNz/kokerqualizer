@@ -2,6 +2,12 @@
 
 All notable changes to **Kokerqualizer** are documented in this file.
 
+## [Unreleased]
+
+### Audit batch 5 (2026-12-30)
+- `tools/secret-scan.sh`: tracked-file secret-pattern scan (private keys, common token shapes) with synthetic self-test proving the guard catches a planted shape; fixed grep pattern starting with `-` being parsed as an option.
+- Widget action token compared in constant time (`MessageDigest.isEqual`) instead of `String.equals`.
+
 ## [2.0.19] — 2026-12-29 (versionCode 73)
 
 Full-repository audit batches 1–4 (2026-12-29). Signed with the `CN=Buddy apps` release key (certificate SHA-256 `4c0742fb43f23cbada9f137f311eb84f29ba31a26362b4d0eb660f8088f68486`), the same key as v2.0.3, so v2.0.3 updates in place. v2.0.18 was signed with a CI debug key, so v2.0.18 users must export presets, uninstall, then install v2.0.19.

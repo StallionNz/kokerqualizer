@@ -4,6 +4,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.UUID;
 
 /**
@@ -38,6 +40,12 @@ final class WidgetActionAuth {
     }
 
     static boolean isAuthorized(Context ctx, Intent intent) {
-        return intent != null && token(ctx).equals(intent.getStringExtra(EXTRA));
+        if (intent == null) return false;
+        String supplied = intent.getStringExtra(EXTRA);
+        if (supplied == null) return false;
+        // Constant-time compare: token is a bearer proof for exported receivers.
+        return MessageDigest.isEqual(
+                token(ctx).getBytes(StandardCharsets.UTF_8),
+                supplied.getBytes(StandardCharsets.UTF_8));
     }
 }
