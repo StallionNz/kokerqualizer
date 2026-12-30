@@ -1,0 +1,7 @@
+Kokerqualizer is a standalone Android equalizer and DSP deck: 5/10/15-band EQ, 5-band parametric EQ with AutoEq paste-import, 3-band multiband compressor, anti-clipping limiter, bass boost, virtualizer, reverb contours and per-output auto-profiles.
+
+Built for the car as well as headphones: adaptive Car Mode dash, speed-sensitive EQ, Bluetooth auto-start, and hand-wave/shake track skip.
+
+Private by design: no ads, no trackers, no third-party SDKs, no telemetry and no advertising IDs. Pure Java against the Android Framework (Android 9-16, API 28 minimum). Microphone, location and notification access are optional features, explained in the privacy doc in the source repository.
+
+Themes include six OLED themes plus a Daylight light theme, with TalkBack support and WCAG AA contrast. Presets can be backed up, restored and shared as codes, and there is an offline local music player with zero storage permissions for local files.

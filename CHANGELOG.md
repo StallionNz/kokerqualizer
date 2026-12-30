@@ -4,6 +4,9 @@ All notable changes to **Kokerqualizer** are documented in this file.
 
 ## [Unreleased]
 
+### Audit batch 10 (2026-12-31)
+- F-Droid/fastlane metadata (`fastlane/metadata/android/en-US/`): title, short/full description and per-version changelog for versionCode 74, within F-Droid length limits, so the app can be listed/submitted without inventing store copy later. No code, version or signing change; screenshots still come from `docs/screenshots/`.
+
 ### Audit batch 9 (2026-12-31)
 - Android Lint: `MissingPermission` is now blocking alongside `NewApi` in `tools/lint.sh`; the synthetic self-test carries one violation of each check and fails unless both are reported, so neither guard can silently analyse nothing.
 - MissingPermission triage: explicit call-site permission checks (location, microphone re-check in the measurement thread, notifications, Bluetooth connect) so revocation between an earlier check and the call is handled, not just caught.
