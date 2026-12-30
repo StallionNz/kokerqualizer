@@ -11,6 +11,10 @@
 #                                  # so a forgotten env var can never ship a debug-signed release
 #   KEYSTORE=release.jks KEYSTORE_PASS=... KEY_ALIAS=... KEY_PASS=... ./build-apk.sh
 #
+# Every build first runs tools/secret-scan.sh over tracked files (audit
+# batch 9, so CI blocks on a planted secret shape without a workflow
+# edit). Set KOKER_SKIP_SECRET_SCAN=1 to skip it for a local build.
+#
 # The debug keystore lives at $DEBUG_KEYSTORE (default ~/.android/debug.keystore) and uses the
 # standard android/androiddebugkey identity, so repeated local and CI builds share one signature
 # and `adb install -r` can replace the previous build.
@@ -33,6 +37,10 @@ for arg in "$@"; do
         *) echo "Unknown argument: $arg" >&2; exit 2 ;;
     esac
 done
+
+if [ "${KOKER_SKIP_SECRET_SCAN:-0}" != "1" ] && [ -f tools/secret-scan.sh ]; then
+    bash tools/secret-scan.sh
+fi
 
 PROPS="app.properties"
 [ -f "$PROPS" ] || { echo "error: $PROPS not found" >&2; exit 1; }

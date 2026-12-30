@@ -10,16 +10,17 @@
 # aapt2 injects min/target from app.properties at link time, and lint
 # needs minSdkVersion to know what counts as a NewApi violation).
 #
-# Blocking scope: NewApi only. lint.xml also marks MissingPermission as
-# error, but that check is not yet proven clean on this codebase, so it
-# stays out of --check until it has been run and triaged. Warnings from
-# other checks do not fail this step; NewApi errors do (--exitcode, no
+# Blocking scope: NewApi and MissingPermission (audit batch 9; both are
+# severity=error in lint.xml). Warnings from other checks do not fail
+# this step; errors in the two blocking checks do (--exitcode, no
 # || true anywhere).
 #
 # Self-test: after the real run, lint is run against a synthetic source
-# file with a known unguarded API-31 reference (minSdk is 28). If lint
-# does not report NewApi there, this script fails -- that proves the
-# analysis actually ran instead of silently analyzing nothing.
+# file carrying one known violation of each blocking check -- an
+# unguarded API-31 reference (minSdk is 28) and a location call with no
+# permission check. If lint does not report BOTH NewApi and
+# MissingPermission there, this script fails -- that proves each check
+# actually ran instead of silently analyzing nothing.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -97,35 +98,46 @@ SRC_DIRS=(java)
 [ -d build/gen ] && SRC_DIRS+=(build/gen)
 gen_descriptor "$OUT/project.xml" "$OUT/AndroidManifest.xml" "${SRC_DIRS[@]}"
 
-echo "==> Android Lint (NewApi, minSdk $MIN_SDK, blocking)"
-"$LINT" --exitcode --nolines --config lint.xml --check NewApi \
+echo "==> Android Lint (NewApi + MissingPermission, minSdk $MIN_SDK, blocking)"
+"$LINT" --exitcode --nolines --config lint.xml --check NewApi,MissingPermission \
   --project "$OUT/project.xml"
 
-echo "==> Lint self-test (synthetic unguarded API-31 reference must be caught)"
+echo "==> Lint self-test (synthetic NewApi + MissingPermission violations must be caught)"
 SELF="build/lint-selftest"
 mkdir -p "$SELF/src/com/kokerqualizer/lintselftest"
 cat > "$SELF/src/com/kokerqualizer/lintselftest/SelfTest.java" <<'JAVA'
 package com.kokerqualizer.lintselftest;
 
 import android.content.Context;
+import android.location.Location;
+import android.location.LocationManager;
 import android.os.VibratorManager; // API 31, minSdk is 28: unguarded = NewApi
 
 public final class SelfTest {
     public Object vibrator(Context context) {
         return context.getSystemService(VibratorManager.class);
     }
+
+    // No permission check anywhere: MissingPermission must fire.
+    public Location lastKnown(Context context) {
+        LocationManager lm = (LocationManager)
+                context.getSystemService(Context.LOCATION_SERVICE);
+        return lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+    }
 }
 JAVA
 gen_descriptor "$SELF/project.xml" "$OUT/AndroidManifest.xml" "$SELF/src"
-if "$LINT" --exitcode --nolines --config lint.xml --check NewApi \
+if "$LINT" --exitcode --nolines --config lint.xml --check NewApi,MissingPermission \
      --project "$SELF/project.xml" > "$SELF/out.txt" 2>&1; then
   echo "error: lint self-test passed lint -- analysis is not actually running" >&2
   cat "$SELF/out.txt" >&2
   exit 1
 fi
-if ! grep -q "NewApi" "$SELF/out.txt"; then
-  echo "error: lint self-test failed without a NewApi finding:" >&2
-  cat "$SELF/out.txt" >&2
-  exit 1
-fi
-echo "lint self-test OK: synthetic NewApi violation caught"
+for check in NewApi MissingPermission; do
+  if ! grep -q "$check" "$SELF/out.txt"; then
+    echo "error: lint self-test failed without a $check finding:" >&2
+    cat "$SELF/out.txt" >&2
+    exit 1
+  fi
+done
+echo "lint self-test OK: synthetic NewApi + MissingPermission violations caught"

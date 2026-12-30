@@ -4,6 +4,10 @@ All notable changes to **Kokerqualizer** are documented in this file.
 
 ## [Unreleased]
 
+### Audit batch 9 (2026-12-31)
+- Android Lint: `MissingPermission` is now blocking alongside `NewApi` in `tools/lint.sh`; the synthetic self-test carries one violation of each check and fails unless both are reported, so neither guard can silently analyse nothing.
+- `tools/secret-scan.sh` now runs at the start of every `build-apk.sh` build (so CI blocks on a secret shape; `KOKER_SKIP_SECRET_SCAN=1` opts out locally), and its self-test uses a private temp file instead of a fixed `/tmp` name.
+
 ## [2.0.20] — 2026-12-30 (versionCode 74)
 
 Audit batches 5–8. Signed with CN=Buddy apps key same as v2.0.3/v2.0.19, updates in place from those. v2.0.18 debug-signed users: export presets, uninstall, install.

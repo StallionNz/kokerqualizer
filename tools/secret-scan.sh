@@ -14,11 +14,13 @@ else
 fi
 
 # Self-test: synthetic token shape must be caught, else scan is analysing nothing.
-printf 'ghp_%s\n' "$(printf 'A%.0s' $(seq 36))" > /tmp/koker-secret-selftest.txt
-if ! grep -I -E -q -e "$PATTERNS" -- /tmp/koker-secret-selftest.txt; then
+SELFTEST="$(mktemp)"
+trap 'rm -f "$SELFTEST"' EXIT
+printf 'ghp_%s\n' "$(printf 'A%.0s' $(seq 36))" > "$SELFTEST"
+if ! grep -I -E -q -e "$PATTERNS" -- "$SELFTEST"; then
   echo "secret-scan self-test FAILED" >&2; exit 1
 fi
-rm -f /tmp/koker-secret-selftest.txt
+rm -f "$SELFTEST"; trap - EXIT
 echo "secret-scan self-test OK"
 HITS=0
 for f in $FILES; do
